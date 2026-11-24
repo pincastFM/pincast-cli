@@ -2,6 +2,15 @@
 
 Each release of `@pincast/cli`, newest first. The README's Versions section explains what a patch, a minor and a major mean for this package. There are no dates here because npm keeps them.
 
+## 0.2.0
+
+### Added
+
+- `pincast login`: signs you in with your Pincast account at id.pincast.fm through its device flow, and keeps the sign-in in a mode 600 file. No token is ever printed.
+- `pincast apps`: lists the apps you own, test and live, through Pincast's developer API.
+- `pincast logout`: ends the sign-in at id.pincast.fm and removes the file.
+- Exit code 12, `signin`: not signed in, or the sign-in ended or lacks a permission.
+
 ## 0.1.0
 
 The first release of the `pincast` command. It depends on `@pincast/api` 0.1.0, pinned to that exact version.

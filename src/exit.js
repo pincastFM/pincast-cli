@@ -14,6 +14,7 @@ export const EXIT = Object.freeze({
   live: 9, // a live key, and --live wasn't passed
   receiver: 10, // the webhook receiver answered with something other than 2xx
   waiting: 11, // person_not_signed_in: link the person, then send it again
+  signin: 12, // not signed in, or the sign-in ended or lacks a permission: run pincast login
   stopped: 130, // Ctrl-C
 })
 
@@ -27,6 +28,9 @@ const BY_CODE = {
   redirected: 'later', server_error: 'later', answer_lost: 'later', unreachable: 'later', signin_check_unavailable: 'later',
   answer_unreadable: 'failed', failed: 'failed',
   person_not_signed_in: 'waiting',
+  signin_required: 'signin', session_expired: 'signin', session_invalid: 'signin', session_missing: 'signin', scope_missing: 'signin',
+  signin_not_configured: 'signin', signin_failed: 'signin', signin_code_expired: 'signin', signin_denied: 'refused',
+  issuer_invalid: 'usage', developer_api_not_configured: 'later',
   test_person_required: 'refused',
   live_needs_flag: 'live',
   receiver_refused: 'receiver', receiver_unreachable: 'later',

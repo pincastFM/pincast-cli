@@ -39,6 +39,9 @@ Run these in your app's folder, where `.env` holds the key.
 | `pincast collect <set> <card>` | Records a collect. It uses a test person unless you name one with `--person` |
 | `pincast collects <set>` | Reads the cards a person holds in a set |
 | `pincast webhooks sign --to <address>` | Signs a sample event and posts it to your receiver on this machine |
+| `pincast login` | Signs you in with your Pincast account at id.pincast.fm |
+| `pincast apps` | Lists the apps you own, test and live. Needs `pincast login` |
+| `pincast logout` | Signs you out on this machine |
 
 For example, in the app `init` made. `init` already sent this set once, and `sets put` sends it again after you change it:
 
@@ -79,9 +82,15 @@ During a change of secret, put both secrets in `PINCAST_WEBHOOK_SECRET` with a s
 
 It posts only to this machine: `localhost`, `127.0.0.1` or `::1`. It never follows a redirect. Your receiver has to answer with a 2xx, or the command exits 10.
 
+## Sign in for your own apps
+
+`pincast login` prints an address and a code. Open the address in any browser, sign in to your Pincast account and confirm the code. The command waits until you do, then keeps the sign-in in `~/.config/pincast/session.json` (mode 600), or the file `PINCAST_SESSION_FILE` names. `pincast apps` then lists the apps you own, and nobody else's. `pincast logout` ends the sign-in at id.pincast.fm and removes the file.
+
+The command never prints a token. It asks id.pincast.fm for the `apps:read` permission on Pincast's developer API and nothing more, and it refreshes the sign-in on its own until it ends. Keys stay as they are: sets and collects still use `PINCAST_KEY`.
+
 ## JSON
 
-Add `--json` to any command. It then prints one JSON object on stdout and nothing on stderr.
+Add `--json` to any command. It then prints one JSON object on stdout and nothing on stderr. The one exception is `pincast login --json`, which writes the sign-in address and code to stderr, because you have to see them before it can answer.
 
 A success reads `{ "ok": true, "command": ..., ... }`. A failure reads `{ "ok": false, "command": ..., "error": { "code", "kind", "exitCode", "message", ... } }`. When Pincast refused the call, `code` is the API's own error code, and `status`, `field`, `fix` and `retryAfter` come with it.
 
@@ -105,6 +114,7 @@ The command never prompts and never reads standard input, so it runs the same in
 | 9 | `live` | A live key without `--live` |
 | 10 | `receiver` | Your webhook receiver answered with something other than a 2xx |
 | 11 | `waiting` | The person isn't linked yet. Send their sign-in token, then send it again |
+| 12 | `signin` | Not signed in, or the sign-in ended or lacks a permission. Run `pincast login` |
 | 130 | `stopped` | Stopped with Ctrl-C. During `init`'s set and collect, the app is kept and the steps still print |
 
 ## For create-pincast

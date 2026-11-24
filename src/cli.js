@@ -8,6 +8,7 @@ import { parseArgs, parseEnv } from 'node:util'
 import { Pincast, PincastError, isTestPerson, keyInfo } from '@pincast/api'
 import { EXIT, exitCodeOf, kindOf } from './exit.js'
 import { apiBase, createApp, DEFAULT_FOLDER, firstRunResult, hideKeys, nextSteps, SENDING, Stop, successText, TEST_PERSON } from './init/index.js'
+import * as signin from './signin.js'
 import { EVENT_TYPES, ID_RE, USER_AGENT as WEBHOOK_AGENT, isLocalAddress, newEventId, sampleEvent, secretBytes, signedHeaders } from './webhooks.js'
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
@@ -15,6 +16,7 @@ export const VERSION = pkg.version
 const USER_AGENT = `pincast-cli/${VERSION}`
 
 export const hide = text => hideKeys(text).replace(/whsec_[A-Za-z0-9+/=]+/g, '[secret hidden]')
+  .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, '[token hidden]')
 
 export const USAGE = `pincast ${VERSION}: the Pincast command.
 
@@ -28,11 +30,15 @@ export const USAGE = `pincast ${VERSION}: the Pincast command.
                                     Read the cards a person holds in a set
   pincast webhooks sign --to <local address> [--type <event>] [--event <file>] [--print]
                                     Sign a sample event and post it to your receiver
+  pincast login                     Sign in with your Pincast account at id.pincast.fm
+  pincast apps                      List the apps you own (needs pincast login)
+  pincast logout                    Sign out on this machine
 
 Every command takes --json, and then prints one JSON object.
 The key comes from PINCAST_KEY, in the environment or in .env in this folder
 (or the file named by --env-file). It is never printed.
 The webhook secret comes from PINCAST_WEBHOOK_SECRET the same way.
+login keeps its session in ~/.config/pincast/session.json (mode 600), never printed.
 --api <address> or PINCAST_API points the command at another copy of the API.
 `
 
@@ -61,6 +67,9 @@ const ALLOWED = {
   collect: ['person', 'source', 'live'],
   collects: ['person'],
   'webhooks sign': ['to', 'type', 'event', 'id', 'timestamp', 'print'],
+  login: [],
+  logout: [],
+  apps: [],
 }
 
 const usage = message => new Stop(message, EXIT.usage, 'usage')
@@ -213,6 +222,60 @@ const COMMANDS = {
     }
   },
 
+  async login(ctx) {
+    if (ctx.args.length) throw usage('login takes no arguments.')
+    const conf = signin.settings(ctx.conf)
+    const path = signin.sessionFile(ctx.env)
+    // The person has to see the address and code before the command can answer, so under --json they go
+    // to stderr as one line; the answer on stdout is still one JSON object.
+    const tell = how => {
+      const line = `To sign in, open ${how.verificationUriComplete || how.verificationUri} and confirm the code ${how.userCode}. Waiting...\n`
+      if (ctx.opts.json) ctx.err(line)
+      else ctx.progress(line)
+    }
+    const session = await signin.login({ fetchImpl: ctx.fetchImpl, conf, tell, sleep: ctx.sleep })
+    signin.writeSession(path, session)
+    return { text: `Signed in as ${session.person}. The sign-in is kept in ${path}.\n`, json: { person: session.person, session: path } }
+  },
+
+  async logout(ctx) {
+    if (ctx.args.length) throw usage('logout takes no arguments.')
+    const path = signin.sessionFile(ctx.env)
+    const session = signin.readSession(path)
+    if (!session) return { text: 'Not signed in on this machine.\n', json: { signedIn: false, revoked: false } }
+    const revoked = await signin.revoke(ctx.fetchImpl, session)
+    signin.removeSession(path)
+    return { text: `Signed out${revoked ? '' : ". id.pincast.fm wasn't told, so the sign-in ends on its own"}.\n`, json: { signedIn: false, revoked } }
+  },
+
+  async apps(ctx) {
+    if (ctx.args.length) throw usage('apps takes no arguments.')
+    const path = signin.sessionFile(ctx.env)
+    const session = signin.readSession(path)
+    if (!session) throw new Stop('Not signed in. Run pincast login first.', EXIT.signin, 'signin_required')
+    const { base } = apiBase({ '--api': ctx.opts.api, PINCAST_API: ctx.conf.PINCAST_API }, ['--api', 'PINCAST_API'])
+    let res = null
+    let data = null
+    for (const force of [false, true]) {
+      const token = await signin.accessToken({ fetchImpl: ctx.fetchImpl, path, session, force })
+      try {
+        res = await ctx.fetchImpl(`${base}/developer/apps`, { headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'user-agent': USER_AGENT }, redirect: 'manual', signal: AbortSignal.timeout(30_000) })
+        data = await res.json().catch(() => null)
+      } catch {
+        throw new Stop("Pincast didn't answer. Check your connection and the address, then run it again.", EXIT.later, 'unreachable')
+      }
+      if (res.status !== 401) break
+    }
+    if (res.status === 200 && Array.isArray(data?.apps)) {
+      const lines = data.apps.map(a => `  ${a.id}  ${a.name} (${a.state}${a.live ? `, live as ${a.live.id}` : ''})`)
+      const n = data.apps.length
+      return { text: `${session.person} owns ${n} app${n === 1 ? '' : 's'}.\n${lines.length ? `${lines.join('\n')}\n` : ''}`, json: { person: session.person, apps: data.apps } }
+    }
+    const code = data?.data?.code ?? `http_${res.status}`
+    const fix = data?.data?.fix ? ` ${data.data.fix}` : ''
+    throw new Stop(`Pincast answered ${res.status} ${code}.${fix}`, exitCodeOf(code, res.status), code, { status: res.status })
+  },
+
   async 'webhooks sign'(ctx) {
     if (ctx.args.length) throw usage('webhooks sign takes options only.')
     const { opts, conf } = ctx
@@ -321,6 +384,7 @@ export async function main(argv, {
   fetchImpl = globalThis.fetch,
   beforeCopy = () => {},
   firstRunTimeoutMs,
+  sleep = ms => new Promise(done => setTimeout(done, ms)),
 } = {}) {
   const wantsJson = argv.includes('--json')
   const say = text => out(hide(text))
@@ -353,7 +417,7 @@ export async function main(argv, {
     const conf = settings(env, cwd, opts['env-file'])
     // Only a text run hears about progress: under --json, stdout holds one JSON object and nothing else.
     const progress = opts.json ? () => {} : say
-    const done = await COMMANDS[name]({ args: found.args, opts, conf, cwd, fetchImpl, beforeCopy, firstRunTimeoutMs, progress })
+    const done = await COMMANDS[name]({ args: found.args, opts, conf, cwd, env, fetchImpl, beforeCopy, firstRunTimeoutMs, progress, sleep, err: text => err(hide(text)) })
     if (done.stopped) {
       const error = describeError(done.stopped)
       if (opts.json) sayJson({ ok: false, command: name, error, result: done.json })
