@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { main } from '../src/cli.js'
 import { EXIT } from '../src/exit.js'
+import { CLIENT_ID } from '../src/signin.js'
 import { removeDir, tempDir } from './helpers.js'
 
 const ISS_CLAIM = 'https://id.pincast.fm/oidc'
@@ -116,15 +117,22 @@ describe('pincast login', () => {
     assert.equal(JSON.parse(readFileSync(env.PINCAST_SESSION_FILE, 'utf8')).refreshToken, 'refresh-2')
   })
 
-  it('a turned-down sign-in, an expired code and no client id each exit with their code', async () => {
+  it('a turned-down sign-in and an expired code each exit with their code', async () => {
     st.deviceAnswer = 'access_denied'
     assert.equal((await run(['login'])).code, EXIT.refused)
     st.deviceAnswer = 'expired_token'
     const expired = await run(['login', '--json'])
     assert.equal(expired.json.error.code, 'signin_code_expired')
     assert.equal(expired.code, EXIT.signin)
-    const off = await run(['login', '--json'], { PINCAST_CLIENT_ID: '' })
-    assert.equal(off.json.error.code, 'signin_not_configured')
+    assert.equal(existsSync(env.PINCAST_SESSION_FILE), false)
+  })
+
+  it('with no PINCAST_CLIENT_ID, it signs in as the pincast command app at id.pincast.fm', async () => {
+    assert.equal(CLIENT_ID, 'my7ve3h2whvufnmo94fmq')
+    st.deviceAnswer = 'access_denied'
+    await run(['login', '--json'], { PINCAST_CLIENT_ID: '' })
+    const start = st.calls.find(c => c.path === '/oidc/device/auth')
+    assert.equal(start.client_id, CLIENT_ID)
     assert.equal(existsSync(env.PINCAST_SESSION_FILE), false)
   })
 })

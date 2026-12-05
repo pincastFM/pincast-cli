@@ -12,8 +12,9 @@ import { Stop } from './init/index.js'
 export const ISSUER = 'https://id.pincast.fm/oidc'
 export const DEVELOPER_RESOURCE = 'https://api.pincast.fm/v1/developer'
 export const SCOPE = 'openid offline_access apps:read'
-// The command's application id at id.pincast.fm. Unset until that app exists: PINCAST_CLIENT_ID sets it.
-export const CLIENT_ID = null
+// The command's application id at id.pincast.fm (a Native app with the device flow; not a secret).
+// PINCAST_CLIENT_ID overrides it, for a test tenant.
+export const CLIENT_ID = 'my7ve3h2whvufnmo94fmq'
 const LOCAL = ['127.0.0.1', 'localhost', '[::1]']
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 
