@@ -91,6 +91,15 @@ describe('pincast init --json', () => {
     for (const file of Object.keys(manifest.files)) assert.ok(existsSync(join(app, file)), file)
   })
 
+  it('writes AGENTS.md, the brief for coding agents, and a CLAUDE.md that imports it', async () => {
+    const api = await startApi(200, GOOD)
+    const r = await pincast(['init', 'my-app', '--json'], { env: { PINCAST_API: api }, cwd: dir })
+    assert.equal(r.code, 0, r.stdout)
+    const app = join(dir, 'my-app')
+    assert.ok(readFileSync(join(app, 'AGENTS.md'), 'utf8').startsWith('## Pincast Placecard API\n'))
+    assert.equal(readFileSync(join(app, 'CLAUDE.md'), 'utf8'), '@AGENTS.md\n')
+  })
+
   it('makes exactly one POST to /test-apps, with no body, no Origin and its own User-Agent, then the first run', async () => {
     const api = await startApi(200, GOOD)
     await pincast(['init', '--json'], { env: { PINCAST_API: api }, cwd: dir })
