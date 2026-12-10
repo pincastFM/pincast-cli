@@ -28,8 +28,6 @@ export const USAGE = `pincast ${VERSION}: the Pincast command.
                                     Record a collect, for a test person by default
   pincast collects <set> [--person <id>]
                                     Read the cards a person holds in a set
-  pincast webhooks sign --to <local address> [--type <event>] [--event <file>] [--print]
-                                    Sign a sample event and post it to your receiver
   pincast login                     Sign in with your Pincast account at id.pincast.fm
   pincast apps                      List the apps you own (needs pincast login)
   pincast logout                    Sign out on this machine
@@ -37,7 +35,6 @@ export const USAGE = `pincast ${VERSION}: the Pincast command.
 Every command takes --json, and then prints one JSON object.
 The key comes from PINCAST_KEY, in the environment or in .env in this folder
 (or the file named by --env-file). It is never printed.
-The webhook secret comes from PINCAST_WEBHOOK_SECRET the same way.
 login keeps its session in ~/.config/pincast/session.json (mode 600), never printed.
 --api <address> or PINCAST_API points the command at another copy of the API.
 `
@@ -276,6 +273,8 @@ const COMMANDS = {
     throw new Stop(`Pincast answered ${res.status} ${code}.${fix}`, exitCodeOf(code, res.status), code, { status: res.status })
   },
 
+  // Unlisted in the help and the README until Pincast sends webhooks: the docs say there are none, and an agent
+  // reading both got two answers (adoption lane, 12-10). The command and its tests stay for the webhook units.
   async 'webhooks sign'(ctx) {
     if (ctx.args.length) throw usage('webhooks sign takes options only.')
     const { opts, conf } = ctx

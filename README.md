@@ -1,6 +1,6 @@
 # @pincast/cli
 
-The `pincast` command. Make a Placecard app with its own test key, send its set and its collects, and test your webhook receiver on your own machine.
+The `pincast` command. Make a Placecard app with its own test key, and send its set and its collects.
 
 It runs on Node 20.12 or later. Its one dependency is `@pincast/api`.
 
@@ -38,7 +38,6 @@ Run these in your app's folder, where `.env` holds the key.
 | `pincast sets get <set>` | Reads a set |
 | `pincast collect <set> <card>` | Records a collect. It uses a test person unless you name one with `--person` |
 | `pincast collects <set>` | Reads the cards a person holds in a set |
-| `pincast webhooks sign --to <address>` | Signs a sample event and posts it to your receiver on this machine |
 | `pincast login` | Signs you in with your Pincast account at id.pincast.fm |
 | `pincast apps` | Lists the apps you own, test and live. Needs `pincast login` |
 | `pincast logout` | Signs you out on this machine |
@@ -63,25 +62,6 @@ A live key writes real data. `collect` refuses a live key unless you pass `--liv
 
 `--api <address>` or `PINCAST_API` points the command at another copy of the API. The address has to use https, or http on this machine.
 
-## Test your webhook receiver
-
-Put your endpoint's secret in `PINCAST_WEBHOOK_SECRET`, then send a signed sample event to your receiver:
-
-```sh
-PINCAST_WEBHOOK_SECRET=whsec_... pincast webhooks sign --to http://localhost:3000/webhooks
-```
-
-It signs the event as Pincast does, by the Standard Webhooks rules. The headers are `webhook-id`, `webhook-timestamp` and `webhook-signature`, and the body is the event as JSON.
-
-- `--type` picks the event: `collect.created` (the default), `review.approved`, `review.declined`, `person.deleted` or `webhook.test`.
-- `--event <file>` sends your own JSON file, signed byte for byte.
-- `--id` and `--timestamp` set those headers, so a run can be repeated.
-- `--print` prints the headers and the body without sending them.
-
-During a change of secret, put both secrets in `PINCAST_WEBHOOK_SECRET` with a space between them. The header then carries both signatures, as Pincast sends them.
-
-It posts only to this machine: `localhost`, `127.0.0.1` or `::1`. It never follows a redirect. Your receiver has to answer with a 2xx, or the command exits 10.
-
 ## Sign in for your own apps
 
 `pincast login` prints an address and a code. Open the address in any browser, sign in to your Pincast account and confirm the code. The command waits until you do, then keeps the sign-in in `~/.config/pincast/session.json` (mode 600), or the file `PINCAST_SESSION_FILE` names. `pincast apps` then lists the apps you own, and nobody else's. `pincast logout` ends the sign-in at id.pincast.fm and removes the file.
@@ -105,14 +85,13 @@ The command never prompts and never reads standard input, so it runs the same in
 | 0 | | Done |
 | 1 | `failed` | Something unexpected, or an answer the command couldn't read |
 | 2 | `usage` | A command, option or argument it doesn't know, or one that's missing |
-| 3 | `key` | No key or webhook secret, or Pincast refused the key |
+| 3 | `key` | No key, or Pincast refused the key |
 | 4 | `refused` | Pincast refused the call as sent. Fix what `fix` names |
 | 5 | `not_found` | The set or card isn't registered |
 | 6 | `wait` | Too many calls. Try again after `retryAfter` seconds. The command never waits on its own |
 | 7 | `later` | No answer, or a server error. Try again later |
 | 8 | `local` | A file or folder on this machine, such as a folder that isn't empty |
 | 9 | `live` | A live key without `--live` |
-| 10 | `receiver` | Your webhook receiver answered with something other than a 2xx |
 | 11 | `waiting` | The person isn't linked yet. Send their sign-in token, then send it again |
 | 12 | `signin` | Not signed in, or the sign-in ended or lacks a permission. Run `pincast login` |
 | 130 | `stopped` | Stopped with Ctrl-C. During `init`'s set and collect, the app is kept and the steps still print |

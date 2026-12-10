@@ -275,7 +275,9 @@ describe('arguments', () => {
     const h = await pincast(['--help'], { env, cwd: dir })
     assert.match(v.stdout, /^\d+\.\d+\.\d+\n$/)
     assert.equal(vj.json.version, v.stdout.trim())
-    assert.ok(h.stdout.includes('pincast webhooks sign'))
+    assert.ok(h.stdout.includes('pincast sets put'))
+    // Pincast sends no webhooks yet (docs skill.md), so the help doesn't list webhooks sign
+    assert.ok(!/webhook/i.test(h.stdout))
     assert.equal(h.code, 0)
   })
 
