@@ -1,6 +1,6 @@
 {
   "name": "@pincast/cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "The pincast command: make a test app, send sets and collects, and test your webhook receiver.",
   "license": "MIT",
   "repository": {
@@ -35,7 +35,7 @@
     "node": ">=20.12"
   },
   "dependencies": {
-    "@pincast/api": "0.1.0"
+    "@pincast/api": "0.2.0"
   },
   "scripts": {
     "link-api": "node scripts/link-api.mjs",

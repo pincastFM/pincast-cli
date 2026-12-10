@@ -2,6 +2,19 @@
 
 Each release of `@pincast/cli`, newest first. The README's Versions section explains what a patch, a minor and a major mean for this package. There are no dates here because npm keeps them.
 
+## 0.3.0
+
+It depends on `@pincast/api` 0.2.0, pinned to that exact version. That release is built from version 1.1.0 of the API file, and its own changelog lists what changed.
+
+### Added
+
+- `pincast init` puts two new files in every app: `AGENTS.md`, which tells a coding agent how the Placecard API works and what to send, and `CLAUDE.md`, whose one line has Claude Code read `AGENTS.md`.
+- The starter's test mock answers each refused call with the code, field and fix the API reference gives for it.
+
+### Changed
+
+- `pincast --help` and the README no longer list `webhooks sign`, because Pincast doesn't send webhooks yet. The command still works.
+
 ## 0.2.0
 
 ### Added
