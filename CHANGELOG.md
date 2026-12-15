@@ -2,6 +2,18 @@
 
 Each release of `@pincast/cli`, newest first. The README's Versions section explains what a patch, a minor and a major mean for this package. There are no dates here because npm keeps them.
 
+## 0.3.1
+
+### Fixed
+
+- The samples that `pincast webhooks sign` posts match what Pincast sends: review events always say `live`, and the `person.deleted` sample is a person who signed in with Pincast, not a guest.
+
+### Changed
+
+- `pincast --help` and the README list `webhooks sign` again, now that Pincast sends webhooks.
+- The `AGENTS.md` that `pincast init` writes names the five webhook events, says browser keys only read public sets, and tells a coding agent never to open `.env`. It has the agent make test apps with `pincast init`, because the answer to `POST /test-apps` holds the key.
+- The starter app is copied from commit `9dcc205` of the example app. Only its `AGENTS.md` changed.
+
 ## 0.3.0
 
 It depends on `@pincast/api` 0.2.0, pinned to that exact version. That release is built from version 1.1.0 of the API file, and its own changelog lists what changed.
