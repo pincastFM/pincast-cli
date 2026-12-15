@@ -41,10 +41,16 @@ export function newEventId() {
   return out
 }
 
-/** A sample of each event type, shaped as S4-00 section 2 writes them. */
+/**
+ * A sample of each event type, shaped as Pincast sends them (API 1.2.0, the Webhooks guide). Review
+ * events are always about a live app and its paired test app, so they carry mode live under any key.
+ * A person.deleted names a person signed in with Pincast (source logto), never a guest.
+ */
 export function sampleEvent(type, { app = 'test-abcdefghij', mode = 'test', now = new Date() } = {}) {
   const at = now.toISOString()
   const earlier = new Date(now.getTime() - 6000).toISOString()
+  const liveApp = mode === 'live' ? app : 'demo'
+  const testApp = mode === 'test' && /^test-[a-z2-7]{10}$/.test(app) ? app : 'test-abcdefghij'
   const samples = {
     'collect.created': {
       app, mode, set: 'old-town-lanterns',
@@ -53,9 +59,9 @@ export function sampleEvent(type, { app = 'test-abcdefghij', mode = 'test', now 
       actor: { id: 'test_demo', source: 'anonymous' },
       at: earlier, first: true, count: 1,
     },
-    'review.approved': { app, mode, test_app: 'test-abcdefghij', state: 'approved', listed: true, reviewed_at: at },
-    'review.declined': { app, mode, test_app: 'test-abcdefghij', state: 'declined', listed: false, reviewed_at: at, note: 'The card backs need a source credit for each photo.' },
-    'person.deleted': { app, mode, person: { id: 'test_demo', source: 'anonymous' }, deleted_at: at },
+    'review.approved': { app: liveApp, test_app: testApp, mode: 'live', state: 'approved', listed: true, reviewed_at: at },
+    'review.declined': { app: liveApp, test_app: testApp, mode: 'live', state: 'declined', listed: false, reviewed_at: at, note: 'The card backs need a source credit for each photo.' },
+    'person.deleted': { app, mode, person: { id: 'q8n2v5x7c1z4', source: 'logto' }, deleted_at: at },
     'webhook.test': { app, mode, endpoint: 'we_abcdefghijklmnopqrstuvwxyz', note: 'A test event sent from the pincast command.' },
   }
   return { type, timestamp: at, data: samples[type] }

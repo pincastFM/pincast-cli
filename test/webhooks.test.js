@@ -8,7 +8,7 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { EXIT } from '../src/exit.js'
 import { EVENT_TYPES, sign } from '../src/webhooks.js'
-import { KEY, WEBHOOK_SECRET, noFetch, pincast, printed, removeDir, tempDir } from './helpers.js'
+import { KEY, LIVE_KEY, WEBHOOK_SECRET, noFetch, pincast, printed, removeDir, tempDir } from './helpers.js'
 
 // The reference values in Standard Webhooks' own docs and libraries: this secret, id, timestamp and
 // body sign to this signature.
@@ -102,6 +102,32 @@ describe('posting to a receiver', () => {
     assert.ok(got.every(g => verifies(WEBHOOK_SECRET, g.headers, g.body)))
     const bad = await pincast(['webhooks', 'sign', '--to', url, '--type', 'card.burned', '--json'], { env: { PINCAST_WEBHOOK_SECRET: WEBHOOK_SECRET }, cwd: dir })
     assert.equal(bad.code, EXIT.usage)
+  })
+
+  it('shapes the samples as Pincast sends them: review events live, person.deleted from a signed-in person', async () => {
+    const sample = async (type, env) => {
+      const r = await pincast(['webhooks', 'sign', '--type', type, '--print', '--json'], { env: { PINCAST_WEBHOOK_SECRET: WEBHOOK_SECRET, ...env }, cwd: dir })
+      assert.equal(r.code, 0, r.stdout)
+      return JSON.parse(r.json.body).data
+    }
+    for (const type of ['review.approved', 'review.declined']) {
+      const underTest = await sample(type, { PINCAST_KEY: KEY })
+      assert.equal(underTest.mode, 'live')
+      assert.equal(underTest.test_app, 'test-abcdefghij')
+      assert.doesNotMatch(underTest.app, /^test-/)
+      const underLive = await sample(type, { PINCAST_KEY: LIVE_KEY })
+      assert.equal(underLive.mode, 'live')
+      assert.equal(underLive.app, 'parkcards')
+      assert.match(underLive.test_app, /^test-[a-z2-7]{10}$/)
+      const noKey = await sample(type, {})
+      assert.equal(noKey.mode, 'live')
+    }
+    const person = await sample('person.deleted', { PINCAST_KEY: KEY })
+    assert.equal(person.mode, 'test')
+    assert.equal(person.app, 'test-abcdefghij')
+    assert.equal(person.person.source, 'logto')
+    assert.doesNotMatch(person.person.id, /^test_/)
+    assert.equal((await sample('person.deleted', { PINCAST_KEY: LIVE_KEY })).mode, 'live')
   })
 
   it('puts both signatures in the one header during a change of secret', async () => {
