@@ -276,8 +276,9 @@ describe('arguments', () => {
     assert.match(v.stdout, /^\d+\.\d+\.\d+\n$/)
     assert.equal(vj.json.version, v.stdout.trim())
     assert.ok(h.stdout.includes('pincast sets put'))
-    // Pincast sends no webhooks yet (docs skill.md), so the help doesn't list webhooks sign
-    assert.ok(!/webhook/i.test(h.stdout))
+    // Pincast sends webhooks (API 1.2.0), and the Webhooks guide sends developers to this command
+    assert.ok(h.stdout.includes('pincast webhooks sign'))
+    assert.ok(h.stdout.includes('PINCAST_WEBHOOK_SECRET'))
     assert.equal(h.code, 0)
   })
 
