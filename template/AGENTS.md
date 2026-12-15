@@ -3,12 +3,14 @@
 Docs: https://docs.pincast.fm. The API reference, with every call: https://docs.pincast.fm/api-reference/introduction. Error codes: https://docs.pincast.fm/api-reference/errors. Every docs page also comes as Markdown: add `.md` to its address.
 
 ### Key and address
-- Call https://api.pincast.fm/v1 from the server only, with the app key in the `X-Pincast-Key` header.
+- Call https://api.pincast.fm/v1 from the server, with your secret or restricted key in the `X-Pincast-Key` header.
 - Read the key from the environment (`PINCAST_KEY`). It reads `pck_`, the app id, `_`, then the secret.
-- Never put the key in browser code, an app bundle, a query string, a log or the repository.
+- Never open, print or copy `.env`. Code reads `PINCAST_KEY` from the environment, and the `pincast` command reads `.env` itself. An agent that opens `.env` copies the key into its transcript.
+- Never put a secret or restricted key in browser code, an app bundle, a query string, a log or the repository. Browser keys (`bk_`) exist only for reading public sets (`GET /sets/{set}`) from listed web origins (in `X-Pincast-Key`, never a query string).
 - A key is a test key or a live key. A test key reaches only its own test app and writes only for test people, whose ids start `test_`, such as `test_demo`. A live key writes real data.
-- To get a test key, run `npx @pincast/cli init my-app` or `npm create pincast`, call `POST /test-apps`, or make one on the dashboard at https://pincast.fm/developers/dashboard. Both commands save the key in `.env` as `PINCAST_KEY` and never print it. A live key comes from taking the app live on the dashboard. Steps: https://docs.pincast.fm/quickstart.
-- There are no webhooks. The card table is a public npm package, `@pincast/placecard-kit`, and it draws what your server fetched: https://docs.pincast.fm/guides/card-table. The API has eight calls: six take the app key, `GET /apps` is public, and `POST /test-apps` needs no key or account. Check the reference before calling any other path.
+- To get a test key, run `npx @pincast/cli init my-app` or `npm create pincast`, or make one on the dashboard at https://pincast.fm/developers/dashboard. Both commands save the key in `.env` as `PINCAST_KEY` and never print it. A live key comes from taking the app live on the dashboard. Steps: https://docs.pincast.fm/quickstart.
+- Signed HTTPS webhooks (Standard Webhooks 1.0.0) deliver `collect.created`, `review.approved`, `review.declined`, `person.deleted` and `webhook.test` events to server endpoints added on the dashboard: https://docs.pincast.fm/guides/webhooks.
+- The card table is a public npm package, `@pincast/placecard-kit`, and it draws what your server fetched: https://docs.pincast.fm/guides/card-table. The API has eight calls: six take the app key, `GET /apps` is public, and `POST /test-apps` needs no key or account. Check the reference before calling any other path.
 
 ### Three tools, by where the code runs
 - While you build: the Pincast MCP server, at https://mcp.pincast.fm/mcp. With no key, it searches the docs (`search_docs`) and explains an error code (`get_error`). To make a test app, run `npx @pincast/cli init <folder> --json` on this machine (`start_test_app` answers this same command). It saves a test key in the folder's `.env` as `PINCAST_KEY` and never prints it. Then send and read data with the `pincast` command in that folder, which reads the key from `.env` itself, so the key never enters the conversation. The server's key tools (`put_set`, `record_collect`, `get_set`, `get_collects`) are for a client without a shell: the developer sets the key once as the `X-Pincast-Key` header in that client's settings for this server. A test key reaches only its own test app and test people, and the server refuses live keys. Once the developer signs in with their Pincast account (in Claude Code, `/mcp`), `list_my_apps` lists the apps they own. Guide: https://docs.pincast.fm/guides/mcp-server.
@@ -24,7 +26,7 @@ Docs: https://docs.pincast.fm. The API reference, with every call: https://docs.
 - `POST /sets/{set}/claims`: move a guest's cards to the person who just signed in.
 - `POST /people`: link a person who signed in, by their id.pincast.fm ID token.
 - `GET /apps`: the apps listed on Pincast. Public: no key, and a key sent is ignored.
-- `POST /test-apps`: make a test app and its key. No key or account. Each call makes a new app, so never send it again after a success.
+- `POST /test-apps`: make a test app and its key. No key or account. Its answer holds the key, so an agent makes test apps with `npx @pincast/cli init` instead, which saves the key without printing it. Each call makes a new app, so never send it again after a success.
 
 ### People
 - A guest: `actor.id` is the app's guest token for this device, `actor.source` is `anonymous`. Never use a guest token as a person's id.
@@ -34,7 +36,7 @@ Docs: https://docs.pincast.fm. The API reference, with every call: https://docs.
 - Under a test key, every person is a test person: `actor.id` starts `test_`, and `POST /people` takes `{"testPerson": "test_demo"}` in place of a token and stores nothing.
 
 ### Errors
-- Checks run in this order, and the first to fail answers: the key (401, 403, or 400 for two different keys), the key's limit (429), the app's daily quota (429), whether this key may make this call (403), the set id (400), the `Idempotency-Key` (400), the body (400), `sets:write` for a collect that sends a whole card (403), under a test key that each person named is a test person (403), a signed-in person's link (403).
+- Checks run in this order, and the first to fail answers: the key (401, 403, or 400 for two different keys), the key's limit (429), whether this key may make this call (403), the app's daily quota (429), the set id (400), the `Idempotency-Key` (400), the body (400), `sets:write` for a collect that sends a whole card (403), under a test key on writes that name a person, that each person named is a test person (403), a signed-in person's link (403).
 - Every error has the same body. Branch on `data.code`, never on `message`. `data.field` names the field at fault, and `data.fix` says what to send instead.
 - Don't resend a 4xx unchanged: fix what `data.field` names first. A 403 `person_not_signed_in` means: send `POST /people`, then send the call again. A 403 `test_person_required` means: use an id that starts `test_`. A 409 `test_limit_reached` means the test app is full: claim it or take it live.
 

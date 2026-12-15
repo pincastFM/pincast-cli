@@ -96,7 +96,10 @@ describe('pincast init --json', () => {
     const r = await pincast(['init', 'my-app', '--json'], { env: { PINCAST_API: api }, cwd: dir })
     assert.equal(r.code, 0, r.stdout)
     const app = join(dir, 'my-app')
-    assert.ok(readFileSync(join(app, 'AGENTS.md'), 'utf8').startsWith('## Pincast Placecard API\n'))
+    const brief = readFileSync(join(app, 'AGENTS.md'), 'utf8')
+    assert.ok(brief.startsWith('## Pincast Placecard API\n'))
+    assert.ok(brief.includes('- Never open, print or copy `.env`.'), 'the brief tells agents never to open .env')
+    assert.ok(!brief.includes('There are no webhooks'), 'the brief does not say there are no webhooks')
     assert.equal(readFileSync(join(app, 'CLAUDE.md'), 'utf8'), '@AGENTS.md\n')
   })
 
