@@ -1,6 +1,6 @@
 # Releasing @pincast/cli
 
-Pushing a tag `v<version>` on main publishes the package to npm, with provenance, through `.github/workflows/publish.yml`. npm trusts that workflow by its file name, so no npm token is stored anywhere.
+Pushing a tag `v<version>` on a commit of main publishes the package to npm, with provenance, through `.github/workflows/publish.yml`. npm trusts that workflow by its file name, so no npm token is stored anywhere.
 
 The first version was the exception. npm can only trust a workflow for a package that already exists, so 0.1.0 was published by hand from the npm account `pincast`.
 
@@ -36,7 +36,11 @@ The package depends on one exact version of `@pincast/api`, and that version alw
    git push origin v0.2.0
    ```
 
-   The Publish workflow checks that the tag names package.json's version, that the changelog has an entry for it, and that the pinned `@pincast/api` is on npm. Then it runs the tests and publishes. If the version is already on npm, it says so, skips the publish and passes.
+   The Publish workflow has two jobs. The first refuses a tag whose commit isn't on main, checks that the tag names package.json's version, that the changelog has an entry for it and that the pinned `@pincast/api` is on npm, then runs the tests. It can't publish. The second takes the commit the first one passed, runs none of the package's code, and publishes. If the version is already on npm, it says so, skips the publish and passes.
+
+   A tag runs the workflow file of its own commit, so these checks stop a mistake, not someone who can push a tag and means harm. What stops that is a rule on GitHub that limits who may make `v*` tags (Settings, Rules, Rulesets).
+
+   Each `uses:` line in the workflows names one full commit, with its version in a comment, so a moved tag can't change what runs. To take a newer version, change both together.
 
 6. `create-pincast` depends on one exact version of this package. For `npm create pincast` to get the new version, move its pin and release it the same way, from its own repo.
 

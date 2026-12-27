@@ -98,10 +98,54 @@ test('the workflows: tests on Node 20.12.0 and 22, a trusted publish with proven
   assert.match(pub, /tags: \['v\*'\]/)
   assert.match(pub, /id-token: write/)
   assert.match(pub, /npm install -g npm@11\.21\.2/)
-  assert.match(pub, /if: steps\.npm\.outputs\.published != 'true'\n\s+run: npm publish --provenance --access public/)
+  assert.match(pub, /if: steps\.npm\.outputs\.published != 'true'\n\s+run: npm publish --provenance --access public --ignore-scripts\n/)
   assert.doesNotMatch(pub + ci, /NPM_TOKEN|NODE_AUTH_TOKEN|_authToken/)
   const dep = Object.keys(PKG.dependencies)[0]
   assert.ok(pub.includes(`dependencies['${dep}']`), 'the publish checks the pinned dependency is on npm')
   assert.ok(pub.indexOf(`dependencies['${dep}']`) < pub.indexOf('npm publish --provenance'))
   assert.match(PKG.dependencies[dep], /^\d+\.\d+\.\d+$/, 'pinned to one exact version')
+})
+
+const workflow = name => readFileSync(join(ROOT, '.github/workflows', name), 'utf8')
+
+test('the workflows: each action is one full commit with its version named', () => {
+  for (const name of ['ci.yml', 'publish.yml']) {
+    const uses = workflow(name).split('\n').filter(l => /\buses:/.test(l))
+    assert.ok(uses.length)
+    for (const line of uses) assert.match(line, /uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/, line)
+  }
+})
+
+test('the publish job: only it can publish, it waits for the tests, and it runs none of the package\'s code', () => {
+  const [, before, publish] = /\njobs:\n([\s\S]*?)\n {2}publish:\n([\s\S]*)$/.exec(workflow('publish.yml'))
+  assert.doesNotMatch(before, /id-token: write/)
+  assert.ok(before.includes('run: npm test'))
+  assert.match(publish, /needs: test/)
+  assert.match(publish, /id-token: write/)
+  assert.match(publish, /ref: \$\{\{ needs\.test\.outputs\.commit \}\}/)
+  assert.doesNotMatch(publish, /npm (ci|test|run|install --)|scripts\//)
+})
+
+test('the publish refuses a tag whose commit is not on main', (t) => {
+  const m = /- name: The tagged commit is on main\n {8}run: \|\n((?: {10}.*\n)+)/.exec(workflow('publish.yml'))
+  assert.ok(m, 'no such step')
+  const script = m[1].replace(/^ {10}/gm, '')
+  const repo = mkdtempSync(join(tmpdir(), 'pincast-cli-tag-'))
+  t.after(() => rmSync(repo, { recursive: true, force: true }))
+  git(repo, 'init', '-q', '-b', 'main')
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'one')
+  git(repo, 'tag', '-a', 'v1.0.0', '-m', 'v1.0.0')
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'two')
+  git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+  git(repo, 'checkout', '-q', '-b', 'side')
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'not on main')
+  git(repo, 'tag', '-a', 'v1.0.1', '-m', 'v1.0.1')
+  const at = (tag) => {
+    git(repo, 'checkout', '-q', tag)
+    return spawnSync('bash', ['-e', '-c', script], { cwd: repo, env: { ...process.env, GITHUB_REF_NAME: tag }, encoding: 'utf8' })
+  }
+  assert.equal(at('v1.0.0').status, 0, 'an older commit of main passes')
+  const off = at('v1.0.1')
+  assert.equal(off.status, 1)
+  assert.match(off.stdout, /v1\.0\.1 names a commit that isn't on main/)
 })

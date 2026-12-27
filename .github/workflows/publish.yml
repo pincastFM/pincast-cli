@@ -1,4 +1,4 @@
-# A tag v<version> publishes @pincast/cli to npm, after the same checks, with provenance.
+# A tag v<version> on a commit of main publishes @pincast/cli to npm, after the same checks, with provenance.
 # npm trusts this workflow by its file name (trusted publishing), so no publish token is stored
 # anywhere. npm can only trust a workflow once a package's first version exists, so a version
 # that is already on npm is skipped here instead of failing the run. RELEASING.md has the steps.
@@ -10,27 +10,29 @@ on:
 permissions:
   contents: read
 jobs:
-  publish:
+  # Everything that runs the package's own code. This job can't publish: it holds no id-token.
+  test:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0 # main and its history, for the check below
+          persist-credentials: false
+      # A tag can point at any commit. Only one that is on main, where CI ran, may be published.
+      - name: The tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::$GITHUB_REF_NAME names a commit that isn't on main. Merge it to main, wait for CI, then tag that commit."
+            exit 1
+          fi
+      - name: The commit the publish job takes
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: An npm that supports trusted publishing
-        run: npm install -g npm@11.21.2
-      - name: Node 22.14.0 and npm 11.5.1, or later
-        run: |
-          node -e '
-            const at = (v) => v.replace(/^v/, "").split(".").map(Number)
-            const atLeast = (v, min) => { const a = at(v), b = at(min); for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return true }
-            const npm = require("child_process").execSync("npm --version").toString().trim()
-            console.log("node " + process.version + ", npm " + npm)
-            if (!atLeast(process.version, "22.14.0") || !atLeast(npm, "11.5.1")) { console.error("trusted publishing needs Node 22.14.0 and npm 11.5.1 or later"); process.exit(1) }
-          '
       - name: The tag names the package's version
         run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
       - name: The changelog has an entry for it
@@ -51,6 +53,34 @@ jobs:
       - name: Install @pincast/api
         run: npm install --no-package-lock --no-audit --no-fund --registry https://registry.npmjs.org
       - run: npm test
+
+  # Only this job may ask npm to publish. It takes the commit the checks passed on, installs no
+  # dependency and runs no test or package script.
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.test.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: An npm that supports trusted publishing
+        run: npm install -g npm@11.21.2
+      - name: Node 22.14.0 and npm 11.5.1, or later
+        run: |
+          node -e '
+            const at = (v) => v.replace(/^v/, "").split(".").map(Number)
+            const atLeast = (v, min) => { const a = at(v), b = at(min); for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return true }
+            const npm = require("child_process").execSync("npm --version").toString().trim()
+            console.log("node " + process.version + ", npm " + npm)
+            if (!atLeast(process.version, "22.14.0") || !atLeast(npm, "11.5.1")) { console.error("trusted publishing needs Node 22.14.0 and npm 11.5.1 or later"); process.exit(1) }
+          '
       - name: Is this version already on npm
         id: npm
         run: |
@@ -64,4 +94,4 @@ jobs:
             echo "published=false" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.npm.outputs.published != 'true'
-        run: npm publish --provenance --access public
+        run: npm publish --provenance --access public --ignore-scripts
