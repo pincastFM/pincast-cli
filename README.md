@@ -51,11 +51,13 @@ pincast collect old-town-lanterns lantern:ferry-steps
 pincast collects old-town-lanterns
 ```
 
-Each run of `collect` counts one more collect. To make a run safe to repeat, give it the time of the collect with `--at`. The same card, person and time count once, however often you send them:
+Each run of `collect` counts one more collect, at the time you run it. To make a run safe to repeat, give it the time of the collect with `--at`. The same card, person and time count once, however often you send them:
 
 ```sh
 pincast collect old-town-lanterns lantern:ferry-steps --at 2026-11-14T15:04:05Z
 ```
+
+When Pincast's answer to a collect is lost, the collect may have been recorded. The command then prints the same collect with its `--at`, ready to run again, and gives it as `error.repeat` with `--json`. Run that one. The command as you first typed it would count a second collect.
 
 ## Keys
 
@@ -68,6 +70,8 @@ A test key collects only for test people, whose ids start with `test_`. With no 
 A live key writes real data. `collect` refuses a live key unless you pass `--live`, and then you name the person with `--person`.
 
 `--api <address>` or `PINCAST_API` points the command at another copy of the API. The address has to use https, or http on this machine.
+
+A folder's `.env` can come from anyone, so it never decides where a key it doesn't hold is sent. `PINCAST_API` in the file counts only for a `PINCAST_KEY` in the same file. When the key comes from your shell and the file names another address, the command sends nothing and prints the `--api` that would. The command never follows a redirect either.
 
 ## Test your webhook receiver
 
@@ -88,11 +92,13 @@ During a change of secret, put both secrets in `PINCAST_WEBHOOK_SECRET` with a s
 
 It posts only to this machine: `localhost`, `127.0.0.1` or `::1`. It never follows a redirect. Your receiver has to answer with a 2xx, or the command exits 10.
 
-The samples have the shape Pincast sends. Review events always carry `mode: "live"`, and `person.deleted` names a person who signed in with Pincast. The [Webhooks guide](https://docs.pincast.fm/guides/webhooks) lists every field.
+The samples have the shape Pincast sends. Review events always carry `mode: "live"`, and `person.deleted` names a person who signed in with Pincast, or the test person `test_demo` in test mode. The [Webhooks guide](https://docs.pincast.fm/guides/webhooks) lists every field.
 
 ## Sign in for your own apps
 
 `pincast login` prints an address and a code. Open the address in any browser, sign in to your Pincast account and confirm the code. The command waits until you do, then keeps the sign-in in `~/.config/pincast/session.json` (mode 600), or the file `PINCAST_SESSION_FILE` names. `pincast apps` then lists the apps you own, and nobody else's. `pincast logout` ends the sign-in at id.pincast.fm and removes the file.
+
+The sign-in goes only to the address it was made for: `https://api.pincast.fm/v1`, or the one in `--api` or your shell's `PINCAST_API` when you ran `pincast login`. `pincast apps` refuses any other and says what to run. `PINCAST_ISSUER` and `PINCAST_CLIENT_ID`, for a test sign-in server, work from the shell only.
 
 The command never prints a token. It asks id.pincast.fm for the `apps:read` permission on Pincast's developer API and nothing more, and it refreshes the sign-in on its own until it ends. Keys stay as they are: sets and collects still use `PINCAST_KEY`.
 
@@ -112,12 +118,12 @@ The command never prompts and never reads standard input, so it runs the same in
 |-:|:-|:-|
 | 0 | | Done |
 | 1 | `failed` | Something unexpected, or an answer the command couldn't read |
-| 2 | `usage` | A command, option or argument it doesn't know, or one that's missing |
+| 2 | `usage` | A command, option or argument it doesn't know, or one that's missing, or an address a key or a sign-in doesn't go to |
 | 3 | `key` | No key or webhook secret, or Pincast refused the key |
 | 4 | `refused` | Pincast refused the call as sent. Fix what `fix` names |
 | 5 | `not_found` | The set or card isn't registered |
 | 6 | `wait` | Too many calls. Try again after `retryAfter` seconds. The command never waits on its own |
-| 7 | `later` | No answer, or a server error. Try again later |
+| 7 | `later` | No answer, a redirect or a server error. Try again later. For a collect, run the command in `error.repeat` |
 | 8 | `local` | A file or folder on this machine, such as a folder that isn't empty |
 | 9 | `live` | A live key without `--live` |
 | 10 | `receiver` | Your webhook receiver answered with something other than a 2xx |

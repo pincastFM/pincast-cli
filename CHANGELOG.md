@@ -2,6 +2,32 @@
 
 Each release of `@pincast/cli`, newest first. The README's Versions section explains what a patch, a minor and a major mean for this package. There are no dates here because npm keeps them.
 
+## 0.4.0
+
+It depends on `@pincast/api` 0.3.0, pinned to that exact version. Its own changelog lists what changed.
+
+### Read this before you update
+
+- **`PINCAST_API` in a folder's `.env`.** It counts only for a `PINCAST_KEY` in the same file. With the key in your shell and an address in the file, the command now sends nothing and exits 2, with the code `address_from_file`. To use that address, pass it with `--api` or set `PINCAST_API` in your shell. A cloned folder could send your key to an address of its own before.
+- **`pincast apps` and other addresses.** The sign-in goes only to the address it was made for. If you use one with `--api` or `PINCAST_API` in your shell, run `pincast login` once more with it set. Until then `pincast apps` exits 2, with the code `address_not_signed_in`.
+- **`PINCAST_ISSUER` and `PINCAST_CLIENT_ID`.** `pincast login` takes them from your shell only, and refuses a `.env` that sets them.
+- **`pincast collect` always sends a time.** Without `--at` it is this machine's, so a clock more than five minutes fast is refused. The API's own clock was used before.
+
+### Added
+
+- `pincast collect` takes `--at`, the time of the collect. The same card, person and time count once, so a run with `--at` is safe to repeat.
+- When a collect's answer is lost, the command prints the same collect with its `--at`, ready to run again, and `--json` gives it as `error.repeat`. It used to say to run the command again, which counted a second collect.
+- `at` in the JSON answer of `pincast collect`.
+
+### Fixed
+
+- `pincast apps` keeps you signed in when id.pincast.fm is busy or a proxy gets in the way. Only an answer that says the sign-in has ended removes it.
+- Two runs of `pincast apps` at once no longer end the sign-in for both.
+- A key with a line break or a space inside it is refused before anything is sent, with exit code 3.
+- A redirect is refused with the code `redirected`, and the key stays here.
+- The `person.deleted` sample names the test person `test_demo` in test mode, as Pincast does.
+- The starter writes its goldens with `npm run goldens`, and a failing golden names that command. The starter app is copied from commit `bb78680` of the example app.
+
 ## 0.3.1
 
 ### Fixed
