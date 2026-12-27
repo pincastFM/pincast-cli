@@ -7,7 +7,7 @@ import { resolve } from 'node:path'
 import { parseArgs, parseEnv } from 'node:util'
 import { Pincast, PincastError, isTestPerson, keyInfo } from '@pincast/api'
 import { EXIT, exitCodeOf, kindOf } from './exit.js'
-import { apiBase, createApp, DEFAULT_FOLDER, firstRunResult, hideKeys, nextSteps, SENDING, Stop, successText, TEST_PERSON } from './init/index.js'
+import { apiBase, createApp, DEFAULT_API, DEFAULT_FOLDER, firstRunResult, hideKeys, nextSteps, SENDING, shellWord, Stop, successText, TEST_PERSON } from './init/index.js'
 import * as signin from './signin.js'
 import { EVENT_TYPES, ID_RE, USER_AGENT as WEBHOOK_AGENT, isLocalAddress, newEventId, sampleEvent, secretBytes, signedHeaders } from './webhooks.js'
 
@@ -40,6 +40,7 @@ The key comes from PINCAST_KEY, in the environment or in .env in this folder
 The webhook secret comes from PINCAST_WEBHOOK_SECRET the same way.
 login keeps its session in ~/.config/pincast/session.json (mode 600), never printed.
 --api <address> or PINCAST_API points the command at another copy of the API.
+PINCAST_API in .env is used only with a key from the same file.
 `
 
 const OPTIONS = {
@@ -75,7 +76,13 @@ const ALLOWED = {
 
 const usage = message => new Stop(message, EXIT.usage, 'usage')
 
-/** The settings: the environment first, then .env (or --env-file). Values are read, never printed. */
+const filled = vars => Object.fromEntries(Object.entries(vars).filter(([, v]) => v != null && v !== ''))
+
+/**
+ * The settings: the environment first, then .env (or --env-file). Values are read, never printed. It also
+ * answers the two apart, because the file comes with the folder, and a folder can be anyone's: the file
+ * never decides where a key or a sign-in it doesn't hold is sent.
+ */
 function settings(env, cwd, envFile) {
   let file = {}
   const path = resolve(cwd, envFile ?? '.env')
@@ -92,7 +99,8 @@ function settings(env, cwd, envFile) {
       throw new Stop(`${envFile ?? '.env'} couldn't be read as an env file.`, EXIT.local, 'env_file_unreadable')
     }
   }
-  return { ...file, ...Object.fromEntries(Object.entries(env).filter(([, v]) => v != null && v !== '')) }
+  const shell = filled(env)
+  return { conf: { ...file, ...shell }, shell, file: filled(file), fileName: envFile ?? '.env' }
 }
 
 function readJsonFile(cwd, file) {
@@ -109,13 +117,59 @@ function readJsonFile(cwd, file) {
   }
 }
 
-function client(conf, opts, fetchImpl) {
-  const { base } = apiBase({ '--api': opts.api, PINCAST_API: conf.PINCAST_API }, ['--api', 'PINCAST_API'])
-  const key = conf.PINCAST_KEY || null
+/** The address the person at the terminal chose, with --api or PINCAST_API in the shell. Null when neither is set. */
+function chosenBase({ opts, shell }) {
+  const { base, custom } = apiBase({ '--api': opts.api, PINCAST_API: shell.PINCAST_API }, ['--api', 'PINCAST_API'])
+  return custom ? base : null
+}
+
+/** The address the env file names, checked the same way. Null when it names none. */
+function fileBase({ file }) {
+  const { base, custom } = apiBase({ PINCAST_API: file.PINCAST_API }, ['PINCAST_API'])
+  return custom ? base : null
+}
+
+/** Where a call with this key goes. The env file's address counts only for the file's own key. */
+function keyBase(ctx, key) {
+  const chosen = chosenBase(ctx)
+  if (chosen) return chosen
+  const named = fileBase(ctx)
+  if (!named || named === DEFAULT_API) return DEFAULT_API
+  if (ctx.file.PINCAST_KEY?.trim() === key) return named
+  throw new Stop(`PINCAST_KEY comes from your shell, and ${ctx.fileName} in this folder says to send it to ${named}. A file can't choose where your key goes, so nothing was sent. If you trust that address, add --api ${named}. To call Pincast itself, add --api ${DEFAULT_API}.`, EXIT.usage, 'address_from_file')
+}
+
+/** Where a call with the sign-in goes: only the address pincast login was run for. */
+function sessionBase(ctx, session) {
+  const mine = session.api ?? DEFAULT_API
+  const chosen = chosenBase(ctx)
+  if (chosen && chosen !== mine) {
+    throw new Stop(`Your sign-in is for ${mine}, so it wasn't sent to ${chosen}. To sign in for that address, run pincast login --api ${chosen}. To use the sign-in you have, add --api ${mine}.`, EXIT.usage, 'address_not_signed_in')
+  }
+  const named = chosen ? null : fileBase(ctx)
+  if (named && named !== mine) {
+    throw new Stop(`Your sign-in is for ${mine}, and ${ctx.fileName} in this folder names ${named}. A file can't choose where your sign-in goes, so nothing was sent. To list your apps, add --api ${mine}.`, EXIT.usage, 'address_from_file')
+  }
+  return mine
+}
+
+function client(ctx) {
+  // Trimmed, as the client does, so a line break after a live key can't hide that it is one.
+  const key = ctx.conf.PINCAST_KEY?.trim() || null
   if (!key) {
     throw new Stop('No key. Set PINCAST_KEY, or run this in a folder whose .env holds it. pincast init makes an app with a test key.', EXIT.key, 'key_missing')
   }
-  return { api: new Pincast({ key, baseUrl: base, fetch: fetchImpl, retries: 0, timeoutMs: 30_000 }), info: keyInfo(key), base }
+  const base = keyBase(ctx, key)
+  return { api: new Pincast({ key, baseUrl: base, fetch: ctx.fetchImpl, retries: 0, timeoutMs: 30_000 }), info: keyInfo(key), base }
+}
+
+/** The same collect as a command: the same card, person and time, which Pincast counts once. */
+function repeatCommand({ opts }, { set, card, id, at }) {
+  const word = w => (/^[A-Za-z0-9._/:@+-]+$/.test(w) ? w : shellWord(w))
+  const options = [
+    ['person', id], ['source', opts.source], ['at', at], ['live', opts.live], ['api', opts.api], ['env-file', opts['env-file']], ['json', opts.json],
+  ].filter(([, v]) => v)
+  return ['pincast', 'collect', word(set), word(card), ...options.flatMap(([name, v]) => (v === true ? [`--${name}`] : [`--${name}`, word(v)]))].join(' ')
 }
 
 /** The person for collect and collects: --person, else PINCAST_ACTOR when it is a test person, else test_demo. */
@@ -175,7 +229,7 @@ const COMMANDS = {
     const { id: fileId, ...body } = value
     const set = ctx.opts.set ?? fileId
     if (typeof set !== 'string' || !set) throw usage(`Name the set with --set, or give ${file} an "id".`)
-    const { api } = client(ctx.conf, ctx.opts, ctx.fetchImpl)
+    const { api } = client(ctx)
     const answer = await api.putSet(set, body)
     const n = Array.isArray(body.cards) ? body.cards.length : 0
     return {
@@ -187,7 +241,7 @@ const COMMANDS = {
   async 'sets get'(ctx) {
     if (ctx.args.length !== 1) throw usage('sets get takes one set: pincast sets get <set>.')
     const [set] = ctx.args
-    const { api } = client(ctx.conf, ctx.opts, ctx.fetchImpl)
+    const { api } = client(ctx)
     const answer = await api.getSet(set)
     return {
       text: `Set ${answer.set}: ${answer.name}, updated ${answer.updatedAt}.\nActive cards: ${counts(answer.active)}.\nCollects: ${answer.collects}, by ${answer.players} player${answer.players === 1 ? '' : 's'}.\n`,
@@ -198,7 +252,7 @@ const COMMANDS = {
   async collect(ctx) {
     if (ctx.args.length !== 2) throw usage('collect takes a set and a card: pincast collect <set> <card>.')
     const [set, card] = ctx.args
-    const { api, info } = client(ctx.conf, ctx.opts, ctx.fetchImpl)
+    const { api, info } = client(ctx)
     const live = info ? !info.test : false
     if (live && !ctx.opts.live) {
       throw new Stop('This is a live key, so this collect would write real data. Add --live to send it.', EXIT.live, 'live_needs_flag')
@@ -209,19 +263,27 @@ const COMMANDS = {
     }
     const source = ctx.opts.source ?? 'anonymous'
     if (!['anonymous', 'logto'].includes(source)) throw usage('--source is anonymous or logto.')
-    // With no --at the API uses its own clock, so running the command again counts one more collect.
-    const at = ctx.opts.at != null ? collectTime(ctx.opts.at) : null
-    const answer = await api.postCollect(set, { card, actor: { id, source }, ...(at ? { at } : {}) })
+    // The time always goes with it, this machine's when --at isn't given. If the answer is lost, the same
+    // collect can then be sent again with the same time, and Pincast counts the two as one.
+    const at = ctx.opts.at != null ? collectTime(ctx.opts.at) : new Date().toISOString()
+    let answer
+    try {
+      answer = await api.postCollect(set, { card, actor: { id, source }, at })
+    } catch (e) {
+      if (e instanceof PincastError && ['later', 'wait'].includes(describeError(e).kind)) e.repeat = repeatCommand(ctx, { set, card, id, at })
+      if (e instanceof PincastError && e.field === 'at' && ctx.opts.at == null) e.note = "The time came from this machine's clock. Set the clock, or give the time with --at."
+      throw e
+    }
     return {
       text: `Collected ${answer.card?.key ?? card} for ${id}: ${answer.first ? 'the first time' : `${answer.count} times now`}.\n`,
-      json: { set, card, person: id, live, answer },
+      json: { set, card, person: id, live, at, answer },
     }
   },
 
   async collects(ctx) {
     if (ctx.args.length !== 1) throw usage('collects takes one set: pincast collects <set>.')
     const [set] = ctx.args
-    const { api, info } = client(ctx.conf, ctx.opts, ctx.fetchImpl)
+    const { api, info } = client(ctx)
     const id = person(ctx.opts, ctx.conf, info)
     const answer = await api.getCollects(set, { actor: [id] })
     const cards = answer.cards || []
@@ -234,7 +296,15 @@ const COMMANDS = {
 
   async login(ctx) {
     if (ctx.args.length) throw usage('login takes no arguments.')
-    const conf = signin.settings(ctx.conf)
+    // Where the person signs in, and as which app, comes from the shell alone, never from a folder's file.
+    const conf = signin.settings(ctx.shell)
+    for (const [name, used] of [['PINCAST_ISSUER', conf.issuer], ['PINCAST_CLIENT_ID', conf.clientId]]) {
+      if (!ctx.shell[name] && ctx.file[name] && ctx.file[name] !== used) {
+        throw new Stop(`${ctx.fileName} in this folder sets ${name}, which changes where you sign in. pincast login takes that from your shell only, so nothing was sent. Take ${name} out of the file, or run this in another folder. If you mean to use it, set ${name} in your shell.`, EXIT.usage, 'address_from_file')
+      }
+    }
+    // The sign-in is kept with the address it is for, and pincast apps sends it nowhere else.
+    const api = chosenBase(ctx) ?? DEFAULT_API
     const path = signin.sessionFile(ctx.env)
     // The person has to see the address and code before the command can answer, so under --json they go
     // to stderr as one line; the answer on stdout is still one JSON object.
@@ -244,8 +314,8 @@ const COMMANDS = {
       else ctx.progress(line)
     }
     const session = await signin.login({ fetchImpl: ctx.fetchImpl, conf, tell, sleep: ctx.sleep })
-    signin.writeSession(path, session)
-    return { text: `Signed in as ${session.person}. The sign-in is kept in ${path}.\n`, json: { person: session.person, session: path } }
+    signin.writeSession(path, { ...session, api })
+    return { text: `Signed in as ${session.person}. The sign-in is kept in ${path}${api === DEFAULT_API ? '' : `, for ${api} only`}.\n`, json: { person: session.person, session: path } }
   },
 
   async logout(ctx) {
@@ -263,7 +333,7 @@ const COMMANDS = {
     const path = signin.sessionFile(ctx.env)
     const session = signin.readSession(path)
     if (!session) throw new Stop('Not signed in. Run pincast login first.', EXIT.signin, 'signin_required')
-    const { base } = apiBase({ '--api': ctx.opts.api, PINCAST_API: ctx.conf.PINCAST_API }, ['--api', 'PINCAST_API'])
+    const base = sessionBase(ctx, session)
     let res = null
     let data = null
     for (const force of [false, true]) {
@@ -369,14 +439,29 @@ function commandName(positionals) {
   return { name: a, args: positionals.slice(1) }
 }
 
+/** What came of a call that failed, in plain words. */
+function apiFailure(e, redirect) {
+  if (e.status == null && e.code === 'key_invalid') return `The key in PINCAST_KEY has a line break, a space or another character no key has, so nothing was sent. ${e.fix}`
+  if (e.status == null) return "Pincast didn't answer. Check your connection and the address."
+  if (redirect) return `Pincast's address answered ${e.status}, which points to another address. The command never follows one, because your key would go with it. Check the address in --api or PINCAST_API.`
+  if (e.status < 300) return `Pincast answered ${e.status}, but the answer couldn't be read.`
+  return `Pincast answered ${e.status}${e.code ? ` ${e.code}` : ''}${e.field ? ` (${e.field})` : ''}.${e.fix ? ` ${e.fix}` : ''}`
+}
+
 function describeError(e) {
   if (e instanceof PincastError) {
     const code = e.code ?? (e.status == null ? 'unreachable' : null)
     const kind = kindOf(code, e.status)
-    const what = e.status == null
-      ? "Pincast didn't answer. Check your connection and the address, then run it again."
-      : `Pincast answered ${e.status}${e.code ? ` ${e.code}` : ''}${e.field ? ` (${e.field})` : ''}.${e.fix ? ` ${e.fix}` : ''}`
-    return { code: code ?? `http_${e.status}`, kind, exitCode: exitCodeOf(code, e.status), message: what, status: e.status, field: e.field, fix: e.fix, retryAfter: e.retryAfter, operation: e.operation }
+    const redirect = e.status >= 300 && e.status < 400
+    let message = apiFailure(e, redirect)
+    if (e.note) message += ` ${e.note}`
+    // A collect that may have been recorded: running it as typed would count a second one.
+    if (e.repeat) message += `\nTo send the same collect again, run this. Pincast counts it once, even if it already arrived:\n\n  ${e.repeat}`
+    else if (code === 'unreachable' || (e.status != null && e.status < 400)) message += ' Then run it again.'
+    return {
+      code: redirect && !e.code ? 'redirected' : code ?? `http_${e.status}`, kind, exitCode: exitCodeOf(code, e.status), message,
+      status: e.status, field: e.field, fix: redirect ? null : e.fix, retryAfter: e.retryAfter, operation: e.operation, ...(e.repeat ? { repeat: e.repeat } : {}),
+    }
   }
   if (e instanceof Stop) {
     const kind = e.code === 'usage' ? 'usage' : kindOf(e.code, e.status ?? null)
@@ -424,10 +509,10 @@ export async function main(argv, {
     name = found.name
     const extra = Object.keys(opts).filter(o => !COMMON.includes(o) && !ALLOWED[name].includes(o))
     if (extra.length) throw usage(`pincast ${name} doesn't take --${extra[0]}.\n\n${USAGE}`)
-    const conf = settings(env, cwd, opts['env-file'])
+    const { conf, shell, file, fileName } = settings(env, cwd, opts['env-file'])
     // Only a text run hears about progress: under --json, stdout holds one JSON object and nothing else.
     const progress = opts.json ? () => {} : say
-    const done = await COMMANDS[name]({ args: found.args, opts, conf, cwd, env, fetchImpl, beforeCopy, firstRunTimeoutMs, progress, sleep, err: text => err(hide(text)) })
+    const done = await COMMANDS[name]({ args: found.args, opts, conf, shell, file, fileName, cwd, env, fetchImpl, beforeCopy, firstRunTimeoutMs, progress, sleep, err: text => err(hide(text)) })
     if (done.stopped) {
       const error = describeError(done.stopped)
       if (opts.json) sayJson({ ok: false, command: name, error, result: done.json })

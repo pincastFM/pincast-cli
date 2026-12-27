@@ -3,7 +3,7 @@
 // a browser, and the command gets a refresh token and an access token for Pincast's developer API
 // (https://api.pincast.fm/v1/developer, permission apps:read). The session is kept in one file, mode 600,
 // and no token is ever printed.
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { EXIT } from './exit.js'
@@ -126,19 +126,77 @@ export async function login({ fetchImpl, conf, tell, sleep }) {
   throw stop('The code expired before it was confirmed. Run pincast login again.', 'signin_code_expired')
 }
 
+// One refresh at a time. A refresh token works once, so two runs sending the same one would end the
+// sign-in for both. The second waits for the first and then reads what it saved. A lock older than a
+// refresh can take was left by a run that was killed. Where no lock can be written, go on without.
+const LOCK_STALE_MS = 20_000
+async function withLock(path, work) {
+  const lock = `${path}.lock`
+  let held = false
+  for (;;) {
+    try {
+      writeFileSync(lock, '', { flag: 'wx', mode: 0o600 })
+      held = true
+      break
+    } catch (e) {
+      if (e.code !== 'EEXIST') break
+    }
+    let age = 0
+    try { age = Date.now() - statSync(lock).mtimeMs } catch { continue }
+    if (age > LOCK_STALE_MS) rmSync(lock, { force: true })
+    else await new Promise(done => setTimeout(done, 50))
+  }
+  try {
+    return await work()
+  } finally {
+    if (held) rmSync(lock, { force: true })
+  }
+}
+
+// Takes up what another run saved since this one read the file. Answers whether there was anything new.
+function takeSaved(path, session) {
+  const saved = readSession(path)
+  if (!saved || saved.refreshToken === session.refreshToken) return false
+  // A different sign-in, made meanwhile: this run already chose its address for the one it read.
+  if (saved.api !== session.api || saved.issuer !== session.issuer || saved.person !== session.person) {
+    throw stop('Someone signed in again on this machine while this ran. Run it again.', 'session_changed', 'later')
+  }
+  Object.assign(session, saved)
+  return true
+}
+
+const fresh = session => Boolean(session.accessToken) && Date.now() < session.accessUntil
+const ENDED = () => stop('The sign-in ended. Run pincast login again.', 'session_expired')
+
 // An access token for the developer API from the session, refreshed when it is about to end
 export async function accessToken({ fetchImpl, path, session, force = false }) {
-  if (!force && session.accessToken && Date.now() < session.accessUntil) return session.accessToken
-  const r = await post(fetchImpl, session.tokenEndpoint, { grant_type: 'refresh_token', refresh_token: session.refreshToken, client_id: session.clientId, resource: DEVELOPER_RESOURCE })
-  if (r.status !== 200 || typeof r.data.access_token !== 'string') {
-    if (r.status >= 500) throw stop("id.pincast.fm couldn't refresh the sign-in. Try again later.", 'unreachable', 'later')
-    removeSession(path)
-    throw stop('The sign-in ended. Run pincast login again.', 'session_expired')
-  }
-  Object.assign(session, { accessToken: r.data.access_token, accessUntil: Date.now() + Math.max(0, (Number(r.data.expires_in) || 60) - 30) * 1000 })
-  if (typeof r.data.refresh_token === 'string') session.refreshToken = r.data.refresh_token
-  writeSession(path, session)
-  return session.accessToken
+  if (!force && fresh(session)) return session.accessToken
+  return withLock(path, async () => {
+    if (takeSaved(path, session) && fresh(session)) return session.accessToken
+    for (;;) {
+      const r = await post(fetchImpl, session.tokenEndpoint, { grant_type: 'refresh_token', refresh_token: session.refreshToken, client_id: session.clientId, resource: DEVELOPER_RESOURCE })
+      if (r.status === 200 && typeof r.data.access_token === 'string') {
+        Object.assign(session, { accessToken: r.data.access_token, accessUntil: Date.now() + Math.max(0, (Number(r.data.expires_in) || 60) - 30) * 1000 })
+        if (typeof r.data.refresh_token === 'string') session.refreshToken = r.data.refresh_token
+        writeSession(path, session)
+        return session.accessToken
+      }
+      const error = /^[a-z_]{1,40}$/.test(r.data.error) ? r.data.error : null
+      // Only this answer means the sign-in is over. Even then, another run may have renewed it first.
+      if (error === 'invalid_grant') {
+        if (takeSaved(path, session)) {
+          if (fresh(session)) return session.accessToken
+          continue
+        }
+        removeSession(path)
+        throw ENDED()
+      }
+      if (error && [400, 401].includes(r.status)) {
+        throw stop(`id.pincast.fm refused to renew the sign-in (${error}). It is still kept here, so run this again. If it goes on, run pincast login.`, 'session_invalid')
+      }
+      throw stop(`id.pincast.fm couldn't renew the sign-in just now (it answered ${r.status}). You're still signed in. Try again later.`, 'unreachable', 'later')
+    }
+  })
 }
 
 // Best effort: tell id.pincast.fm to end the refresh token. Answers whether it said yes.

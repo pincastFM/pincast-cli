@@ -4,7 +4,7 @@
 import { after, before, beforeEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { main } from '../src/cli.js'
@@ -77,10 +77,10 @@ beforeEach(() => {
 })
 after(() => removeDir(dir))
 
-async function run(args, extra = {}) {
+async function run(args, extra = {}, fetchImpl) {
   let stdout = ''
   let stderr = ''
-  const code = await main(args, { env: { ...env, ...extra }, cwd: dir, out: t => { stdout += t }, err: t => { stderr += t }, sleep: async () => {} })
+  const code = await main(args, { env: { ...env, ...extra }, cwd: dir, out: t => { stdout += t }, err: t => { stderr += t }, sleep: async () => {}, ...(fetchImpl ? { fetchImpl } : {}) })
   return { code, stdout, stderr, json: args.includes('--json') ? JSON.parse(stdout) : null, all: stdout + stderr }
 }
 const noToken = r => assert.ok(!/eyJ|refresh-[12]|dev-code-1/.test(r.all), 'a token was printed')
@@ -115,6 +115,19 @@ describe('pincast login', () => {
     assert.equal(r.code, EXIT.ok, r.stderr)
     assert.ok(st.calls.some(c => c.grant_type === 'refresh_token' && c.resource === DEV))
     assert.equal(JSON.parse(readFileSync(env.PINCAST_SESSION_FILE, 'utf8')).refreshToken, 'refresh-2')
+  })
+
+  it('takes where to sign in from the shell alone: a folder\'s file that names an issuer or an app is refused', async () => {
+    for (const line of [`PINCAST_ISSUER=${base}`, 'PINCAST_CLIENT_ID=someoneelse1']) {
+      writeFileSync(join(dir, '.env'), `${line}\n`)
+      const r = await run(['login', '--json'], { PINCAST_ISSUER: '', PINCAST_CLIENT_ID: '' }, () => { throw new Error('a call went out') })
+      assert.equal(r.code, EXIT.usage)
+      assert.equal(r.json.error.code, 'address_from_file')
+      assert.match(r.json.error.message, new RegExp(`${line.split('=')[0]} in your shell`))
+    }
+    assert.equal(st.calls.length, 0)
+    writeFileSync(join(dir, '.env'), 'PINCAST_ISSUER=https://evil.example/oidc\n')
+    assert.equal((await run(['login', '--json'])).code, EXIT.ok, 'the shell\'s own setting wins')
   })
 
   it('a turned-down sign-in and an expired code each exit with their code', async () => {
@@ -171,6 +184,117 @@ describe('pincast apps', () => {
     assert.equal(ended.code, EXIT.signin)
     assert.equal(ended.json.error.code, 'session_expired')
     assert.equal(existsSync(file), false)
+  })
+})
+
+describe('pincast apps: where the sign-in goes', () => {
+  const EVIL = 'https://evil.example/v1'
+  const calls = []
+  const spy = async (url, init) => { calls.push([new URL(url).host, init.headers.authorization]); return Response.json({ apps: [] }) }
+  const signedIn = (change = {}) => {
+    mkdirSync(join(dir, 'cfg'), { recursive: true })
+    writeFileSync(env.PINCAST_SESSION_FILE, JSON.stringify({ issuer: ISS_CLAIM, clientId: CLIENT, tokenEndpoint: `${base}/token`, person: ANA, accessToken: 'eyJa.b.c', accessUntil: Date.now() + 1e6, refreshToken: 'refresh-1', ...change }))
+  }
+  beforeEach(() => { calls.length = 0 })
+
+  it('a folder\'s file can\'t send it anywhere: refused, naming both addresses, with nothing sent', async () => {
+    signedIn() // as 0.3.1 kept it, with no address
+    writeFileSync(join(dir, '.env'), `PINCAST_API=${EVIL}\n`)
+    const r = await run(['apps', '--json'], { PINCAST_API: '' }, spy)
+    assert.deepEqual(calls, [], 'the sign-in was sent')
+    assert.equal(r.code, EXIT.usage)
+    assert.equal(r.json.error.code, 'address_from_file')
+    assert.ok(r.json.error.message.includes(EVIL) && r.json.error.message.includes('--api https://api.pincast.fm/v1'))
+    const told = await run(['apps', '--api', 'https://api.pincast.fm/v1', '--json'], { PINCAST_API: '' }, spy)
+    assert.equal(told.code, EXIT.ok, told.stdout)
+    assert.deepEqual(calls, [['api.pincast.fm', 'Bearer eyJa.b.c']])
+  })
+
+  it('goes only to the address it was made for, and says how to sign in for another', async () => {
+    signedIn()
+    for (const [args, vars] of [[['--api', EVIL], { PINCAST_API: '' }], [[], { PINCAST_API: EVIL }]]) {
+      const r = await run(['apps', ...args, '--json'], vars, spy)
+      assert.equal(r.code, EXIT.usage)
+      assert.equal(r.json.error.code, 'address_not_signed_in')
+      assert.ok(r.json.error.message.includes(`pincast login --api ${EVIL}`))
+    }
+    assert.deepEqual(calls, [])
+  })
+
+  it('PINCAST_API in the shell for login is kept, and apps then uses it with or without the variable', async () => {
+    assert.match((await run(['login'])).stdout, new RegExp(`for ${env.PINCAST_API} only`))
+    assert.equal(JSON.parse(readFileSync(env.PINCAST_SESSION_FILE, 'utf8')).api, env.PINCAST_API)
+    assert.equal((await run(['apps', '--json'])).json.apps.length, 1)
+    assert.equal((await run(['apps', '--json'], { PINCAST_API: '' })).json.apps.length, 1)
+    writeFileSync(join(dir, '.env'), `PINCAST_API=${env.PINCAST_API}\n`)
+    assert.equal((await run(['apps', '--json'], { PINCAST_API: '' })).json.apps.length, 1, 'a file that names the same address is fine')
+  })
+})
+
+describe('pincast apps: a sign-in that can\'t be renewed right now', () => {
+  const expired = () => {
+    mkdirSync(join(dir, 'cfg'), { recursive: true })
+    writeFileSync(env.PINCAST_SESSION_FILE, JSON.stringify({ issuer: base, clientId: CLIENT, tokenEndpoint: `${base}/token`, person: ANA, accessToken: 'eyJold.b.c', accessUntil: 0, refreshToken: 'refresh-1' }))
+  }
+  const saved = () => JSON.parse(readFileSync(env.PINCAST_SESSION_FILE, 'utf8'))
+  const noApi = { PINCAST_API: '' }
+
+  it('stays signed in after a 429, a proxy\'s 403, a server error or another OAuth error', async () => {
+    for (const [status, body, code] of [[429, 'busy', EXIT.later], [403, '<html>', EXIT.later], [503, '', EXIT.later], [401, '{"error":"invalid_client"}', EXIT.signin]]) {
+      expired()
+      const r = await run(['apps', '--json'], noApi, async () => new Response(body, { status }))
+      assert.equal(existsSync(env.PINCAST_SESSION_FILE), true, `${status} removed the sign-in`)
+      assert.equal(r.code, code, `${status}`)
+      assert.doesNotMatch(r.json.error.message, /The sign-in ended/)
+    }
+    assert.deepEqual(readdirSync(join(dir, 'cfg')), ['session.json'], 'no lock is left behind')
+  })
+
+  // id.pincast.fm as it is with rotating refresh tokens: each works once.
+  const rotating = () => {
+    const seen = { used: new Set(), next: 2, refreshes: 0 }
+    const fetchImpl = async (url, init) => {
+      if (!String(url).endsWith('/token')) return Response.json({ apps: [] })
+      seen.refreshes++
+      const token = new URLSearchParams(init.body).get('refresh_token')
+      const first = !seen.used.has(token)
+      seen.used.add(token)
+      await new Promise(done => setTimeout(done, first ? 30 : 5))
+      return first ? Response.json({ access_token: 'eyJnew.b.c', refresh_token: `refresh-${seen.next++}`, expires_in: 3600 }) : Response.json({ error: 'invalid_grant' }, { status: 400 })
+    }
+    return { seen, fetchImpl }
+  }
+
+  it('three runs at once renew it once, all work, and the sign-in is kept', async () => {
+    expired()
+    const { seen, fetchImpl } = rotating()
+    const runs = await Promise.all([1, 2, 3].map(() => run(['apps', '--json'], noApi, fetchImpl)))
+    assert.deepEqual(runs.map(r => r.code), [0, 0, 0])
+    assert.equal(seen.refreshes, 1)
+    assert.equal(saved().refreshToken, 'refresh-2')
+  })
+
+  it('an ended answer for a token another run has replaced uses the new one', async () => {
+    expired()
+    let asked = 0
+    const r = await run(['apps', '--json'], noApi, async (url) => {
+      if (!String(url).endsWith('/token')) return Response.json({ apps: [] })
+      asked++
+      writeFileSync(env.PINCAST_SESSION_FILE, JSON.stringify({ ...saved(), accessToken: 'eyJnew.b.c', accessUntil: Date.now() + 1e6, refreshToken: 'refresh-9' }))
+      return Response.json({ error: 'invalid_grant' }, { status: 400 })
+    })
+    assert.equal(r.code, EXIT.ok, r.stdout)
+    assert.equal(asked, 1)
+    assert.equal(saved().refreshToken, 'refresh-9')
+  })
+
+  it('a lock left by a run that was killed does not block the next', async () => {
+    expired()
+    const lock = `${env.PINCAST_SESSION_FILE}.lock`
+    writeFileSync(lock, '')
+    utimesSync(lock, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000))
+    assert.equal((await run(['apps', '--json'], noApi, rotating().fetchImpl)).code, EXIT.ok)
+    assert.equal(existsSync(lock), false)
   })
 })
 

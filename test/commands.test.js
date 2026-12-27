@@ -3,6 +3,7 @@
 import { after, before, beforeEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { startMock } from '@pincast/api/mock'
@@ -121,17 +122,64 @@ describe('collect', () => {
     assert.equal(r.code, 0, r.stderr)
     const [req] = mock.requests
     assert.equal(req.operationId, 'postCollect')
-    assert.deepEqual(req.body, { card: 'lantern:ferry-steps', actor: { id: 'test_demo', source: 'anonymous' } })
+    const { at, ...body } = req.body
+    assert.deepEqual(body, { card: 'lantern:ferry-steps', actor: { id: 'test_demo', source: 'anonymous' } })
+    assert.ok(Math.abs(Date.now() - Date.parse(at)) < 60_000, 'the time is this machine\'s')
     assert.ok(req.headers['idempotency-key'])
     assert.match(r.stdout, /^Collected .+ for test_demo: /)
   })
 
-  it('sends --at as the time of the collect, so a second run sends the same one, and no at without it', async () => {
+  it('sends --at as the time of the collect, so a second run sends the same one, and this moment without it', async () => {
     const args = ['collect', SET, 'lantern:ferry-steps', '--at', '2026-11-14T10:04:05-05:00', '--json']
     for (const r of [await pincast(args, { env, cwd: dir }), await pincast(args, { env, cwd: dir })]) assert.equal(r.code, 0, r.stdout)
     assert.deepEqual(mock.requests.map(q => q.body.at), ['2026-11-14T15:04:05.000Z', '2026-11-14T15:04:05.000Z'])
-    await pincast(['collect', SET, 'lantern:ferry-steps'], { env, cwd: dir })
-    assert.ok(!('at' in mock.requests[2].body))
+    const now = await pincast(['collect', SET, 'lantern:ferry-steps', '--json'], { env, cwd: dir })
+    assert.equal(now.json.at, mock.requests[2].body.at)
+    assert.match(now.json.at, /^\d{4}-\d\d-\d\dT[\d:.]+Z$/)
+  })
+
+  // Runs a command line as a shell would read it: the words after `pincast`.
+  const words = line => execFileSync('sh', ['-c', `printf '%s\\0' ${line.replace(/^pincast /, '')}`]).toString().split('\0').slice(0, -1)
+
+  it('after a lost answer, prints the same collect to run again, and running it sends the same card, person and time', async () => {
+    const sent = []
+    const lost = async (url, init) => { sent.push({ url, body: JSON.parse(init.body) }); throw new TypeError('fetch failed') }
+    const args = ['collect', SET, 'lantern:ferry-steps', '--person', 'guest 7f3c\'s', '--source', 'anonymous', '--live', '--api', live.url]
+    const first = await pincast(args, { env: { PINCAST_KEY: LIVE_KEY }, cwd: dir, fetchImpl: lost })
+    assert.equal(first.code, EXIT.later)
+    assert.doesNotMatch(first.stderr, /run it again/)
+    assert.match(first.stderr, /Pincast counts it once, even if it already arrived/)
+    const line = first.stderr.split('\n').find(l => l.startsWith('  pincast collect ')).trim()
+    const again = await pincast(words(line), { env: { PINCAST_KEY: LIVE_KEY }, cwd: dir })
+    assert.equal(again.code, 0, again.stderr)
+    assert.deepEqual(live.requests[0].body, sent[0].body)
+    assert.ok(sent[0].body.at)
+    noKey(first)
+  })
+
+  it('gives the repeat in JSON, for a server error, a full queue and an unreadable answer too, and not for a refusal', async () => {
+    const run = () => pincast(['collect', SET, 'lantern:ferry-steps', '--json'], { env, cwd: dir })
+    const wrong = { url: '/x', statusCode: 500, statusMessage: 'Server Error', message: 'down' }
+    mock.answerNext({ status: 500, body: wrong }, { status: 429, code: 'rate_limited', fix: 'Wait.', headers: { 'Retry-After': '30' } })
+    for (const code of [EXIT.later, EXIT.wait]) {
+      const r = await run()
+      assert.equal(r.code, code)
+      const { at } = mock.requests.at(-1).body
+      assert.equal(r.json.error.repeat, `pincast collect ${SET} lantern:ferry-steps --person test_demo --at ${at} --json`)
+    }
+    const html = await pincast(['collect', SET, 'lantern:ferry-steps', '--json'], { env, cwd: dir, fetchImpl: async () => new Response('<html>') })
+    assert.equal(html.code, EXIT.later)
+    assert.match(html.json.error.message, /the answer couldn't be read/)
+    assert.ok(html.json.error.repeat)
+    mock.answerNext({ status: 409, code: 'card_retired', fix: 'Pick another card.' })
+    assert.ok(!('repeat' in (await run()).json.error))
+  })
+
+  it('says the time came from this machine when Pincast refuses it and --at was not given', async () => {
+    const no = { status: 400, code: 'field_invalid', field: 'at', fix: 'Send a time that is not in the future.' }
+    mock.answerNext(no, no)
+    assert.match((await pincast(['collect', SET, 'lantern:ferry-steps'], { env, cwd: dir })).stderr, /The time came from this machine's clock/)
+    assert.doesNotMatch((await pincast(['collect', SET, 'lantern:ferry-steps', '--at', '2026-11-14T15:04:05Z'], { env, cwd: dir })).stderr, /clock/)
   })
 
   it('refuses an --at that is not an ISO time with a zone, before any call', async () => {
@@ -240,6 +288,63 @@ describe('keys and addresses', () => {
     assert.equal(r.code, 0, r.stderr)
     assert.equal(missing.code, EXIT.local)
     assert.equal(missing.json.error.code, 'env_file_unreadable')
+  })
+
+  // The folder came from someone else, and its .env names an address of theirs.
+  const EVIL = 'https://evil.example/v1'
+
+  it('a folder\'s file can\'t send a key from the shell anywhere: refused, naming the address, with nothing sent', async () => {
+    for (const [name, args] of [['.env', []], ['conf.env', ['--env-file', 'conf.env']]]) {
+      const cwd = tempDir()
+      writeFileSync(join(cwd, name), `PINCAST_API=${EVIL}\nPINCAST_KEY=${KEY.replace('KKKK', 'KKKJ')}\n`)
+      for (const cmd of [['sets', 'get', SET], ['collects', SET, '--person', 'p'], ['collect', SET, 'lantern:ferry-steps', '--person', 'p', '--live'], ['sets', 'put', join(dir, 'set.json'), '--set', SET]]) {
+        const f = noFetch()
+        const r = await pincast([...cmd, ...args, '--json'], { env: { PINCAST_KEY: LIVE_KEY }, cwd, fetchImpl: f })
+        assert.equal(f.calls.length, 0, 'the key was sent')
+        assert.equal(r.code, EXIT.usage)
+        assert.equal(r.json.error.code, 'address_from_file')
+        assert.ok(r.json.error.message.includes(`${name} in this folder says to send it to ${EVIL}`), r.json.error.message)
+        assert.ok(r.json.error.message.includes(`--api ${EVIL}`))
+        noKey(r)
+      }
+      removeDir(cwd)
+    }
+  })
+
+  it('an address goes with its own file\'s key; one from the shell or --api goes with any key', async () => {
+    const file = (text) => writeFileSync(join(dir, '.env'), text)
+    const get = (extra, vars) => pincast(['sets', 'get', SET, ...extra], { env: vars, cwd: dir })
+    file(`PINCAST_KEY=${KEY}\nPINCAST_API=${mock.url}\n`)
+    assert.equal((await get([], {})).code, 0, 'both from the file')
+    assert.equal((await get([], { PINCAST_KEY: KEY })).code, 0, 'the same key in the shell')
+    file(`PINCAST_API=${EVIL}\n`)
+    assert.equal((await get([], { PINCAST_KEY: KEY, PINCAST_API: mock.url })).code, 0, 'the shell names the address')
+    assert.equal((await get(['--api', mock.url], { PINCAST_KEY: KEY })).code, 0, '--api names it')
+    file('PINCAST_API=https://api.pincast.fm/v1\n')
+    const asked = []
+    const f = async (url) => { asked.push(new URL(url).host); return new Response('{}') }
+    await pincast(['sets', 'get', SET, '--json'], { env: { PINCAST_KEY: KEY }, cwd: dir, fetchImpl: f })
+    assert.deepEqual(asked, ['api.pincast.fm'], 'Pincast\'s own address is always fine')
+  })
+
+  it('a line break in or after PINCAST_KEY: refused without showing it, and never a way past --live', async () => {
+    const f = noFetch()
+    const inside = await pincast(['sets', 'get', SET, '--json'], { env: { ...env, PINCAST_KEY: `${KEY}\nPINCAST_ACTOR=x` }, cwd: dir, fetchImpl: f })
+    assert.equal(inside.code, EXIT.key)
+    assert.equal(inside.json.error.code, 'key_invalid')
+    assert.match(inside.json.error.message, /has a line break, a space/)
+    noKey(inside)
+    const after = await pincast(['collect', SET, 'lantern:ferry-steps', '--person', 'p', '--json'], { env: { PINCAST_KEY: `${LIVE_KEY}\n`, PINCAST_API: live.url }, cwd: dir, fetchImpl: f })
+    assert.equal(after.json.error.code, 'live_needs_flag')
+    assert.equal(f.calls.length, 0)
+  })
+
+  it('a redirect is refused in the command\'s own words', async () => {
+    const r = await pincast(['sets', 'get', SET, '--json'], { env, cwd: dir, fetchImpl: async () => new Response(null, { status: 302, headers: { location: EVIL } }) })
+    assert.equal(r.code, EXIT.later)
+    assert.equal(r.json.error.code, 'redirected')
+    assert.match(r.json.error.message, /Check the address in --api or PINCAST_API/)
+    assert.doesNotMatch(r.stdout, /baseUrl/)
   })
 
   it('sends a key only over https, or http on this machine', async () => {
