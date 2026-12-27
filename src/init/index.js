@@ -149,7 +149,7 @@ export async function createApp({
     try {
       setAppId(target, app.id)
     } catch (e) {
-      throw new Stop(`The key is saved in .env, but the app's id couldn't be written (${e?.code ?? 'write failed'}). Set APP.id in shared/app.js to ${app.id}, and run UPDATE_GOLDENS=1 npm test.`, 1, 'id_not_written', { app: app.id, env: join(target, '.env') })
+      throw new Stop(`The key is saved in .env, but the app's id couldn't be written (${e?.code ?? 'write failed'}). Set APP.id in shared/app.js to ${app.id}, then write the test snapshots again with npm run goldens.`, 1, 'id_not_written', { app: app.id, env: join(target, '.env') })
     }
 
     // From here the app exists and works, so nothing that goes wrong with these two calls stops the command.

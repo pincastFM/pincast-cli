@@ -32,7 +32,7 @@ A live key writes real data, and no API call deletes it. [Test and live](https:/
 3. Write the goldens again, because they carry the app id:
 
    ```sh
-   UPDATE_GOLDENS=1 npm test
+   npm run goldens
    ```
 
 4. Register the set. Its `meta.listed` is `false`, which keeps it off the Placecard map and front page.
@@ -69,6 +69,7 @@ A live key writes real data, and no API call deletes it. [Test and live](https:/
 | `src/tabletop.js` | The table's config for `createTabletop`. |
 | `src/lantern.css` | The theme, and the app's own face under `.ttf[data-face="lantern"]`. |
 | `test/conformance.test.js` | The kit's `ttConformance` suite, run on this app's config. |
+| `test/write-goldens.js` | `npm run goldens`: writes the suite's goldens, in `test/goldens`, again. |
 | `test/route.test.js` | The route against a local mock of the API. The tests never reach Pincast. |
 
 ## Two rules this app follows
@@ -84,7 +85,7 @@ npm run build   # builds the page into dist
 npm start       # serves dist and the route on http://127.0.0.1:4173
 ```
 
-A change to the theme or the face's markup changes the goldens in `test/goldens`. Read the difference, then write them again with `UPDATE_GOLDENS=1 npm test`.
+A change to the theme or the face's markup changes the goldens in `test/goldens`. Write them again with `npm run goldens`, then read the difference.
 
 ## License
 

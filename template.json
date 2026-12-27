@@ -1,18 +1,18 @@
 {
   "source": "pincast-kit-example",
-  "commit": "9dcc205c67721e1c8a3961529f09b73fcf4a5e44",
+  "commit": "bb7868063edcc558be8625fb67f42074065b4e5b",
   "files": {
     ".env.example": "f856d9ef1a15ae99cd7bc243fc1d456529d366518087ce19a464148070d8078c",
     ".gitignore": "f822371805a9e9560e2ec2ed6803ce373c0b4328e35f655b79eb61f3703283ed",
     "AGENTS.md": "9a941d705a6f87495d18a74963fd4d703d6b7dbffb81fd9e8f07304cc318fd11",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     "LICENSE": "b39d3a6d9cceafc50728f9830c5cf2ef996f5cf37fa4c7bf938b4af8d9ef5562",
-    "README.md": "6c4d64e4510ba6c1ef116f807542452dd6ed7f366f2233e16cc38bbf9b08211e",
+    "README.md": "ec972b7ab42ce636bb2cec57703767f7554fde127306a06a44cafc2c987e520f",
     "data/sample-collects.json": "f6e59c988d637da342ac635bceb6ae1273fc5f1c25e77312ef2b991608c96b10",
     "data/set.json": "69c029dfb1554fee7ea572da0296a725aa794335481684c2cf85f7b6ca552580",
     "index.html": "0c687695b76b996d07cdb8471d9dbb640499d971044ba77eaadba29b9e3575ae",
     "package-lock.json": "a926efe74ee5785f2e039ad4caf4233da20cf5117abe218e3f3a4c69f671610a",
-    "package.json": "99db7796f2cdb3ef83add4f5c2737e04f8f7a5797fe9d65f406a37e55f635d5e",
+    "package.json": "6cffcfe108a2a2ce08e24fa4ddced4ee7ca45dc68f7be3906d8579401d8f4832",
     "server/collection.js": "e740ae1c451b8eb3e4aa831246cc769b490a90345292e175dbc2ca506031ab83",
     "server/index.js": "f26d6e904ac564d9076234ba275d3261c613acb67c8d7d09ee03850fb9233a79",
     "server/route.js": "01c8531e2a472d317365fe2b2ebbb86ae761cded4bbe1b2563f9c9e87e987296",
@@ -21,12 +21,13 @@
     "src/lantern.css": "93eff596b14e7cf06dfbd830d778c7e5bf003945d84e4d3402d9ca5f642e8581",
     "src/main.js": "d4758759ddb8fcf42c0308e826628840aec7f22f7f1b07fde559f837ef816ec7",
     "src/tabletop.js": "401b9b7276622d3e24615024c235f6a1d23cb2049582af09451eee3a44e50bd8",
-    "test/conformance.test.js": "750fcbce01033a3047beddf1a517e3247de91a66f3bee5a244a756a9ea9aa656",
+    "test/conformance.test.js": "362edaa50ecbb63c86f640e76c29defdd44a7e45254ef1fa1cb974536437d6eb",
     "test/goldens/lantern-walk.table-laptop.html": "0ca63c0c543be98f960b1ab3f396e360d655983a209af3fad11e0b5677231cbe",
     "test/goldens/lantern-walk.table-phone.html": "e47edb8ba6b9bfcd49b698f1f0e4a5e534776b60b0efed7a2dd194748cca91d8",
     "test/mock-api.js": "a14b64b2849d47688da214e1430e848d8da7e84af74958c37afe3adb5dd5c8b4",
     "test/mock-api.test.js": "7cdce764ecd9eb7a193656f6038f9d53e9ab3368f8dc64fc9f431a9968db4809",
     "test/route.test.js": "f9e308efd838728c840c3728a9da7ea9560d19374ab13f334d5f1e354bdc9164",
+    "test/write-goldens.js": "a581226118f46dd0eba340586e2db3541151aca6a59b0e35a1d1a9eba463548c",
     "vite.config.js": "861533f25c79f18e643949731f7fdafaeeb3409f5be72aa44c05b702147afe12"
   }
 }

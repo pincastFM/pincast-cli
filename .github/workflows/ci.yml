@@ -28,6 +28,13 @@ jobs:
       # One dependency, @pincast/api, at the exact version package.json names. It has no
       # dependencies of its own, so there is no lockfile to keep.
       - run: npm install --no-package-lock --no-audit --no-fund
+      # The starter's own packages, for the test that runs its npm run goldens (test/goldens.test.js).
+      - run: |
+          cp -r template "$RUNNER_TEMP/starter"
+          cd "$RUNNER_TEMP/starter"
+          mv _package-lock.json package-lock.json
+          npm ci --no-audit --no-fund
+          echo "STARTER_NODE_MODULES=$PWD/node_modules" >> "$GITHUB_ENV"
       - run: npm test
       - run: node scripts/changelog.mjs --check
       - run: npm pack --dry-run

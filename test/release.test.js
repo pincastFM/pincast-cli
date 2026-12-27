@@ -94,6 +94,7 @@ test('the workflows: tests on Node 20.12.0 and 22, a trusted publish with proven
   const pub = readFileSync(join(ROOT, '.github/workflows/publish.yml'), 'utf8')
   assert.match(ci, /node: \['20\.12\.0', '22'\]/)
   for (const line of ['npm test', 'node scripts/changelog.mjs --check', 'npm pack --dry-run']) assert.ok(ci.includes(`run: ${line}`), line)
+  assert.ok(ci.indexOf('STARTER_NODE_MODULES=') > 0 && ci.indexOf('STARTER_NODE_MODULES=') < ci.indexOf('run: npm test'), 'CI runs the starter\'s golden script')
   assert.match(pub, /tags: \['v\*'\]/)
   assert.match(pub, /id-token: write/)
   assert.match(pub, /npm install -g npm@11\.21\.2/)

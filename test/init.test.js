@@ -5,7 +5,7 @@
 // two the way the real routes do; every refusal of /test-apps still stops at one call.
 import { afterEach, beforeEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { parseEnv } from 'node:util'
@@ -89,6 +89,15 @@ describe('pincast init --json', () => {
     assert.match(readFileSync(join(app, '.env'), 'utf8'), /^# Made by pincast init\./)
     assert.ok(readFileSync(join(app, 'README.md'), 'utf8').includes('`pincast init` made this copy'))
     for (const file of Object.keys(manifest.files)) assert.ok(existsSync(join(app, file)), file)
+  })
+
+  it('names npm run goldens when the app id could not be written', async () => {
+    const api = await startApi(200, GOOD)
+    // The starter's file goes missing between the copy and the id, so setAppId() can't write it.
+    const fetchImpl = async (...a) => { rmSync(join(dir, 'my-app', 'shared', 'app.js')); return fetch(...a) }
+    const r = await pincast(['init', 'my-app', '--json'], { env: { PINCAST_API: api }, cwd: dir, fetchImpl })
+    assert.equal(r.json.error.code, 'id_not_written')
+    assert.ok(r.json.error.message.includes(`Set APP.id in shared/app.js to ${ID}, then write the test snapshots again with npm run goldens.`), r.json.error.message)
   })
 
   it('writes AGENTS.md, the brief for coding agents, and a CLAUDE.md that imports it', async () => {
