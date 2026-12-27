@@ -24,7 +24,7 @@ export const USAGE = `pincast ${VERSION}: the Pincast command.
   pincast sets put <file> [--set <set>]
                                     Register or update a set from a JSON file
   pincast sets get <set>            Read a set
-  pincast collect <set> <card> [--person <id>] [--source anonymous|logto] [--live]
+  pincast collect <set> <card> [--person <id>] [--at <time>] [--source anonymous|logto] [--live]
                                     Record a collect, for a test person by default
   pincast collects <set> [--person <id>]
                                     Read the cards a person holds in a set
@@ -50,6 +50,7 @@ const OPTIONS = {
   'env-file': { type: 'string' },
   set: { type: 'string' },
   person: { type: 'string' },
+  at: { type: 'string' },
   source: { type: 'string' },
   live: { type: 'boolean' },
   to: { type: 'string' },
@@ -64,7 +65,7 @@ const ALLOWED = {
   init: [],
   'sets put': ['set'],
   'sets get': [],
-  collect: ['person', 'source', 'live'],
+  collect: ['person', 'at', 'source', 'live'],
   collects: ['person'],
   'webhooks sign': ['to', 'type', 'event', 'id', 'timestamp', 'print'],
   login: [],
@@ -125,6 +126,13 @@ function person(opts, conf, info) {
   }
   if (info && !info.test) throw usage('This is a live key, so name the person with --person.')
   return isTestPerson(conf.PINCAST_ACTOR) ? conf.PINCAST_ACTOR : TEST_PERSON
+}
+
+// --at, as the ISO time the API takes. A time with no zone would mean another moment on another machine.
+const AT_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/
+function collectTime(at) {
+  if (!AT_RE.test(at) || Number.isNaN(Date.parse(at))) throw usage('--at takes an ISO time with its zone, such as 2026-11-14T15:04:05Z.')
+  return new Date(at).toISOString()
 }
 
 const counts = obj => Object.entries(obj || {}).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'
@@ -201,7 +209,9 @@ const COMMANDS = {
     }
     const source = ctx.opts.source ?? 'anonymous'
     if (!['anonymous', 'logto'].includes(source)) throw usage('--source is anonymous or logto.')
-    const answer = await api.postCollect(set, { card, actor: { id, source } })
+    // With no --at the API uses its own clock, so running the command again counts one more collect.
+    const at = ctx.opts.at != null ? collectTime(ctx.opts.at) : null
+    const answer = await api.postCollect(set, { card, actor: { id, source }, ...(at ? { at } : {}) })
     return {
       text: `Collected ${answer.card?.key ?? card} for ${id}: ${answer.first ? 'the first time' : `${answer.count} times now`}.\n`,
       json: { set, card, person: id, live, answer },

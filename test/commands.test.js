@@ -126,6 +126,23 @@ describe('collect', () => {
     assert.match(r.stdout, /^Collected .+ for test_demo: /)
   })
 
+  it('sends --at as the time of the collect, so a second run sends the same one, and no at without it', async () => {
+    const args = ['collect', SET, 'lantern:ferry-steps', '--at', '2026-11-14T10:04:05-05:00', '--json']
+    for (const r of [await pincast(args, { env, cwd: dir }), await pincast(args, { env, cwd: dir })]) assert.equal(r.code, 0, r.stdout)
+    assert.deepEqual(mock.requests.map(q => q.body.at), ['2026-11-14T15:04:05.000Z', '2026-11-14T15:04:05.000Z'])
+    await pincast(['collect', SET, 'lantern:ferry-steps'], { env, cwd: dir })
+    assert.ok(!('at' in mock.requests[2].body))
+  })
+
+  it('refuses an --at that is not an ISO time with a zone, before any call', async () => {
+    for (const at of ['yesterday', '2026-11-14', '2026-11-14T15:04:05', '2026-13-40T15:04:05Z', '']) {
+      const r = await pincast(['collect', SET, 'lantern:ferry-steps', `--at=${at}`, '--json'], { env, cwd: dir })
+      assert.equal(r.code, EXIT.usage, at)
+      assert.match(r.json.error.message, /--at takes an ISO time/)
+    }
+    assert.equal(mock.requests.length, 0)
+  })
+
   it('uses PINCAST_ACTOR from .env when it is a test person, and --person over it', async () => {
     writeFileSync(join(dir, '.env'), `PINCAST_KEY=${KEY}\nPINCAST_API=${mock.url}\nPINCAST_ACTOR=test_from_env\n`)
     const fromEnv = await pincast(['collect', SET, 'lantern:ferry-steps', '--json'], { env: {}, cwd: dir })

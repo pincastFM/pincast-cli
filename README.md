@@ -36,7 +36,7 @@ Run these in your app's folder, where `.env` holds the key.
 | `pincast init [folder]` | Makes a starter app and a test app. The folder defaults to `pincast-app` |
 | `pincast sets put <file> [--set <set>]` | Registers a set from a JSON file, or updates it. The set id comes from `--set`, or from an `id` in the file |
 | `pincast sets get <set>` | Reads a set |
-| `pincast collect <set> <card>` | Records a collect. It uses a test person unless you name one with `--person` |
+| `pincast collect <set> <card> [--at <time>]` | Records a collect. It uses a test person unless you name one with `--person` |
 | `pincast collects <set>` | Reads the cards a person holds in a set |
 | `pincast webhooks sign --to <address>` | Signs a sample event and posts it to your receiver on this machine |
 | `pincast login` | Signs you in with your Pincast account at id.pincast.fm |
@@ -49,6 +49,12 @@ For example, in the app `init` made. `init` already sent this set once, and `set
 pincast sets put data/set.json --set old-town-lanterns
 pincast collect old-town-lanterns lantern:ferry-steps
 pincast collects old-town-lanterns
+```
+
+Each run of `collect` counts one more collect. To make a run safe to repeat, give it the time of the collect with `--at`. The same card, person and time count once, however often you send them:
+
+```sh
+pincast collect old-town-lanterns lantern:ferry-steps --at 2026-11-14T15:04:05Z
 ```
 
 ## Keys
