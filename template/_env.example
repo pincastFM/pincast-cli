@@ -1,8 +1,8 @@
 # Leave PINCAST_KEY empty and the app shows its sample cards, with no network call.
 
-# Your app's key. It stays on the server: only server/route.js reads it.
+# Your app's key. It stays on the server: only server/pincast.js reads it.
 PINCAST_KEY=
 
-# The person whose cards to show: the id your app sends in collects.
-# In a real app this comes from your own sign-in session, never from the browser.
+# For trying the app: the person whose cards to show until this browser's guest collects one.
+# Leave it empty where other people use the app.
 PINCAST_ACTOR=

@@ -16,6 +16,7 @@ It depends on `@pincast/api` 0.3.0, pinned to that exact version. Its own change
 ### Added
 
 - `pincast collect` takes `--at`, the time of the collect. The same card, person and time count once, so a run with `--at` is safe to repeat.
+- The starter collects a card. A form takes the code on a lantern's plaque, and the server checks it, then records the card for that browser's own guest. A check-in sent again counts once.
 - When a collect's answer is lost, the command prints the same collect with its `--at`, ready to run again, and `--json` gives it as `error.repeat`. It used to say to run the command again, which counted a second collect.
 - `at` in the JSON answer of `pincast collect`.
 
@@ -26,7 +27,8 @@ It depends on `@pincast/api` 0.3.0, pinned to that exact version. Its own change
 - A key with a line break or a space inside it is refused before anything is sent, with exit code 3.
 - A redirect is refused with the code `redirected`, and the key stays here.
 - The `person.deleted` sample names the test person `test_demo` in test mode, as Pincast does.
-- The starter writes its goldens with `npm run goldens`, and a failing golden names that command. The starter app is copied from commit `bb78680` of the example app.
+- The starter writes its goldens with `npm run goldens`, and a failing golden names that command. The starter app is copied from commit `e4b7fe1` of the example app.
+- The starter's README no longer says to clone the app, and its `AGENTS.md` counts the API's eleven calls.
 
 ## 0.3.1
 

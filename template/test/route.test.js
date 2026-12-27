@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { createServer } from 'node:http'
+import { actorId } from '../server/guest.js'
 import { collectionRoute, readCollection } from '../server/route.js'
 import { MOCK_KEY, WRONG_KEY, heldCard, startMockApi } from './mock-api.js'
 
@@ -41,13 +42,24 @@ describe('with a key', () => {
     expect(JSON.stringify((await readCollection(live({ PINCAST_KEY: WRONG_KEY }))).body)).not.toContain(WRONG_KEY)
   })
 
-  it('shows nothing held and makes no call when no person is set', async () => {
+  it('shows nothing held and makes no call for a new guest when PINCAST_ACTOR is empty', async () => {
     mock = await startMockApi()
     const { status, body } = await readCollection(live({ PINCAST_ACTOR: '' }))
     expect(status).toBe(200)
-    expect(body).toMatchObject({ source: 'live', signedIn: false })
+    expect(body).toMatchObject({ source: 'live', demo: false })
     expect(heldTitles(body)).toEqual([])
     expect(mock.calls).toHaveLength(0)
+  })
+
+  it('shows PINCAST_ACTOR\'s cards only until this browser\'s guest holds one', async () => {
+    const guest = 'b'.repeat(32)
+    const holdings = { 'guest-test-1': [heldCard('lantern:ferry-steps')] }
+    mock = await startMockApi({ holdings })
+    const before = (await readCollection(live(), fetch, guest)).body
+    expect([before.demo, heldTitles(before)]).toEqual([true, ['Ferry Steps']])
+    holdings[actorId(guest, MOCK_KEY)] = [heldCard('lantern:harbor-light')]
+    const after = (await readCollection(live(), fetch, guest)).body
+    expect([after.demo, heldTitles(after)]).toEqual([false, ['Harbor Light']])
   })
 
   it('refuses a key for another app before calling the API', async () => {

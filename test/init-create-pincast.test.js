@@ -111,6 +111,7 @@ describe('a good answer', () => {
     const base = await startApi(goodApi())
     await create(base)
     const readme = readFileSync(join(dir, 'app', 'README.md'), 'utf8')
+    assert.doesNotMatch(readme, /git clone/) // the copy is already here
     assert.ok(!/every pincast key is live/i.test(readme))
     assert.ok(readme.includes(`## Go live\n\n${LIVE_KEY_LINE} [Test and live](`))
   })
@@ -519,7 +520,7 @@ describe('the package', () => {
   it('depends on @pincast/api alone, at an exact version', () => assert.deepEqual(Object.keys(pkg.dependencies), ['@pincast/api']))
 
   it('records the commit, and its files match their hashes', () => {
-    assert.match(manifest.commit, /^bb78680[0-9a-f]{33}$/)
+    assert.match(manifest.commit, /^e4b7fe1[0-9a-f]{33}$/)
     for (const [file, sha] of Object.entries(manifest.files)) {
       assert.equal(createHash('sha256').update(readFileSync(storedPath(file))).digest('hex'), sha, file)
     }
