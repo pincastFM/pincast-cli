@@ -126,8 +126,10 @@ describe('posting to a receiver', () => {
     assert.equal(person.mode, 'test')
     assert.equal(person.app, 'test-abcdefghij')
     assert.equal(person.person.source, 'logto')
-    assert.doesNotMatch(person.person.id, /^test_/)
-    assert.equal((await sample('person.deleted', { PINCAST_KEY: LIVE_KEY })).mode, 'live')
+    assert.equal(person.person.id, 'test_demo', 'a test app hears only about its test people')
+    const underLive = await sample('person.deleted', { PINCAST_KEY: LIVE_KEY })
+    assert.equal(underLive.mode, 'live')
+    assert.doesNotMatch(underLive.person.id, /^test_/)
   })
 
   it('puts both signatures in the one header during a change of secret', async () => {

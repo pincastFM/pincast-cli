@@ -44,7 +44,8 @@ export function newEventId() {
 /**
  * A sample of each event type, shaped as Pincast sends them (API 1.2.0, the Webhooks guide). Review
  * events are always about a live app and its paired test app, so they carry mode live under any key.
- * A person.deleted names a person signed in with Pincast (source logto), never a guest.
+ * A person.deleted names a person signed in with Pincast (source logto), never a guest. A test app hears
+ * only about its test people, so in test mode it names one.
  */
 export function sampleEvent(type, { app = 'test-abcdefghij', mode = 'test', now = new Date() } = {}) {
   const at = now.toISOString()
@@ -61,7 +62,7 @@ export function sampleEvent(type, { app = 'test-abcdefghij', mode = 'test', now 
     },
     'review.approved': { app: liveApp, test_app: testApp, mode: 'live', state: 'approved', listed: true, reviewed_at: at },
     'review.declined': { app: liveApp, test_app: testApp, mode: 'live', state: 'declined', listed: false, reviewed_at: at, note: 'The card backs need a source credit for each photo.' },
-    'person.deleted': { app, mode, person: { id: 'q8n2v5x7c1z4', source: 'logto' }, deleted_at: at },
+    'person.deleted': { app, mode, person: { id: mode === 'test' ? 'test_demo' : 'q8n2v5x7c1z4', source: 'logto' }, deleted_at: at },
     'webhook.test': { app, mode, endpoint: 'we_abcdefghijklmnopqrstuvwxyz', note: 'A test event sent from the pincast command.' },
   }
   return { type, timestamp: at, data: samples[type] }
