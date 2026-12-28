@@ -51,7 +51,7 @@ pincast collect old-town-lanterns lantern:ferry-steps
 pincast collects old-town-lanterns
 ```
 
-Each run of `collect` counts one more collect, at the time you run it. To make a run safe to repeat, give it the time of the collect with `--at`. The same card, person and time count once, however often you send them:
+Each run of `collect` counts one more collect, at the time you run it. To make a run safe to repeat, give it the time of the collect with `--at`. The same card, person and time count once, however often you send them. A date that doesn't exist, such as February 30, is refused:
 
 ```sh
 pincast collect old-town-lanterns lantern:ferry-steps --at 2026-11-14T15:04:05Z
@@ -71,7 +71,7 @@ A live key writes real data. `collect` refuses a live key unless you pass `--liv
 
 `--api <address>` or `PINCAST_API` points the command at another copy of the API. The address has to use https, or http on this machine.
 
-A folder's `.env` can come from anyone, so it never decides where a key it doesn't hold is sent. `PINCAST_API` in the file counts only for a `PINCAST_KEY` in the same file. When the key comes from your shell and the file names another address, the command sends nothing and prints the `--api` that would. The command never follows a redirect either.
+A folder's `.env` can come from anyone, so it never decides where a key it doesn't hold is sent. `PINCAST_API` in the file counts only for a `PINCAST_KEY` in the same file. `pincast init` and `pincast login` never read it: they take an address from `--api` or your shell, and `init` saves that one in the new app's `.env`. When the key comes from your shell and the file names another address, the command sends nothing and prints the `--api` that would. The command never follows a redirect either.
 
 ## Test your webhook receiver
 
@@ -123,7 +123,7 @@ The command never prompts and never reads standard input, so it runs the same in
 | 4 | `refused` | Pincast refused the call as sent. Fix what `fix` names |
 | 5 | `not_found` | The set or card isn't registered |
 | 6 | `wait` | Too many calls. Try again after `retryAfter` seconds. The command never waits on its own |
-| 7 | `later` | No answer, a redirect or a server error. Try again later. For a collect, run the command in `error.repeat` |
+| 7 | `later` | No answer, a redirect, a server error, or a 4xx with no Pincast code, which something else at that address gave. Check the address, or try again later. For a collect, run the command in `error.repeat` |
 | 8 | `local` | A file or folder on this machine, such as a folder that isn't empty |
 | 9 | `live` | A live key without `--live` |
 | 10 | `receiver` | Your webhook receiver answered with something other than a 2xx |

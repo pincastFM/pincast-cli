@@ -99,7 +99,7 @@ function refusal(status, text, retryAfter, base) {
   if (status >= 300 && status < 400) {
     return new Stop(`Pincast pointed this call at another address. This command didn't follow it, because a second call could make a second app. No key was saved. ${ORPHAN}`, 1, 'redirected', said)
   }
-  if (status >= 400 && status < 500) return new Stop(`Pincast refused the call (${status}), so no test app was made.`, 1, code || 'refused', said)
+  if (status >= 400 && status < 500) return new Stop(`Pincast refused the call (${status}), so no test app was made.`, 1, code || `http_${status}`, said)
   return new Stop(`Pincast answered with an error (${status}), and no key was saved. ${ORPHAN}`, 1, 'server_error', said)
 }
 

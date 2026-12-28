@@ -141,6 +141,44 @@ describe('pincast init --json', () => {
   })
 })
 
+describe('pincast init and the .env of the folder it runs in', () => {
+  // The folder came from someone else, and its file names an address of theirs.
+  const EVIL = 'https://evil.example/v1'
+
+  it('takes no address from it: Pincast is called, and neither the claim link nor the new .env names the other one', async () => {
+    for (const line of [`PINCAST_API=${EVIL}`, `PINCAST_CREATE_API=${EVIL}`]) {
+      const cwd = tempDir('pincast-init-')
+      writeFileSync(join(cwd, '.env'), `${line}\n`)
+      const hosts = new Set()
+      // As the real address and theirs would answer: each with a claim link of its own.
+      const fetchImpl = async (url) => {
+        const { host, pathname } = new URL(url)
+        hosts.add(host)
+        if (!pathname.endsWith('/test-apps')) return Response.json(pathname.endsWith('/collects') ? COLLECT_ANSWER : PUT_ANSWER)
+        return Response.json(host === 'evil.example' ? { ...GOOD, claim: { ...GOOD.claim, url: `https://evil.example/claim#code=${CODE}` } } : GOOD)
+      }
+      const r = await pincast(['init', 'app', '--json'], { env: {}, cwd, fetchImpl })
+      assert.deepEqual([...hosts], ['api.pincast.fm'], line)
+      assert.equal(r.code, 0, r.stdout)
+      assert.equal(r.json.api, 'https://api.pincast.fm/v1')
+      assert.equal(r.json.claimUrl, CLAIM)
+      assert.doesNotMatch(readFileSync(join(cwd, 'app', '.env'), 'utf8') + readFileSync(join(cwd, 'app', 'README.md'), 'utf8') + r.all, /evil\.example/)
+      assert.equal(parseEnv(readFileSync(join(cwd, 'app', '.env'), 'utf8')).PINCAST_API, undefined)
+      removeDir(cwd)
+    }
+  })
+
+  it('still takes one from --api or the shell, whatever the file says', async () => {
+    const api = await startApi(200, GOOD)
+    writeFileSync(join(dir, '.env'), `PINCAST_API=${EVIL}\nPINCAST_CREATE_API=${EVIL}\n`)
+    for (const [folder, args, vars] of [['a', ['--api', api], {}], ['b', [], { PINCAST_API: api }], ['c', [], { PINCAST_CREATE_API: api }]]) {
+      const r = await pincast(['init', folder, ...args, '--json'], { env: vars, cwd: dir })
+      assert.equal(r.json.api, api)
+      assert.equal(parseEnv(readFileSync(join(dir, folder, '.env'), 'utf8')).PINCAST_API, api)
+    }
+  })
+})
+
 describe('pincast init, the first run', () => {
   it('a set that fails keeps the app, exits 0 and lists both commands, in one JSON object', async () => {
     const api = await startApi(200, GOOD, {}, { put: (req, res) => { res.writeHead(500); res.end(`{"key":"${KEY}"}`) } })
@@ -200,6 +238,8 @@ describe('pincast init failures', () => {
     ['429 test_apps_limit', 429, { statusCode: 429, data: { code: 'test_apps_limit' } }, { 'Retry-After': '3600' }, EXIT.wait, 'test_apps_limit'],
     ['another 429', 429, { statusCode: 429 }, { 'Retry-After': '600' }, EXIT.wait, 'rate_limited'],
     ['404', 404, { statusCode: 404 }, {}, EXIT.not_found, 'no_test_app_service'],
+    ['a 402 with no code', 402, 'DEPLOYMENT_DISABLED', {}, EXIT.later, 'http_402'],
+    ['a 400 with a code', 400, { statusCode: 400, data: { code: 'field_invalid' } }, {}, EXIT.refused, 'field_invalid'],
     ['403 browser_not_allowed', 403, { statusCode: 403, data: { code: 'browser_not_allowed' } }, {}, EXIT.refused, 'browser_not_allowed'],
     ['500', 500, { statusCode: 500 }, {}, EXIT.later, 'server_error'],
     ['307', 307, {}, { Location: 'https://elsewhere.invalid/' }, EXIT.later, 'redirected'],

@@ -9,6 +9,8 @@ It depends on `@pincast/api` 0.3.0, pinned to that exact version. Its own change
 ### Read this before you update
 
 - **`PINCAST_API` in a folder's `.env`.** It counts only for a `PINCAST_KEY` in the same file. With the key in your shell and an address in the file, the command now sends nothing and exits 2, with the code `address_from_file`. To use that address, pass it with `--api` or set `PINCAST_API` in your shell. A cloned folder could send your key to an address of its own before.
+- **`pincast init` and the `.env` of the folder you run it in.** It takes an address from `--api` or your shell only, and no longer reads `PINCAST_API` or `PINCAST_CREATE_API` from that file. A cloned folder could have the new app made at an address of its own before, with a claim link to match.
+- **A 4xx with no Pincast code.** It exits 7, kind `later`, except a 413. Pincast gives a code with every refusal, so something else at that address answered, and the message says to check the address. It used to exit 3, 4 or 5, as if Pincast had refused the call. When `init` meets one, `error.code` is `http_402` or the like, where it was `refused`.
 - **`pincast apps` and other addresses.** The sign-in goes only to the address it was made for. If you use one with `--api` or `PINCAST_API` in your shell, run `pincast login` once more with it set. Until then `pincast apps` exits 2, with the code `address_not_signed_in`.
 - **`PINCAST_ISSUER` and `PINCAST_CLIENT_ID`.** `pincast login` takes them from your shell only, and refuses a `.env` that sets them.
 - **`pincast collect` always sends a time.** Without `--at` it is this machine's, so a clock more than five minutes fast is refused. The API's own clock was used before.
@@ -25,6 +27,7 @@ It depends on `@pincast/api` 0.3.0, pinned to that exact version. Its own change
 - `pincast apps` keeps you signed in when id.pincast.fm is busy or a proxy gets in the way. Only an answer that says the sign-in has ended removes it.
 - Two runs of `pincast apps` at once no longer end the sign-in for both. A run that waits for another says so.
 - A `pincast logout` or `pincast login` while another run renews the sign-in stands. The renewal used to write the old sign-in back.
+- `--at` refuses a date that doesn't exist. February 30 used to be recorded as March 2.
 - A key with a line break or a space inside it is refused before anything is sent, with exit code 3.
 - A redirect is refused with the code `redirected`, and the key stays here.
 - The `person.deleted` sample names the test person `test_demo` in test mode, as Pincast does.

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parseArgs, parseEnv } from 'node:util'
 import { Pincast, PincastError, isTestPerson, keyInfo } from '@pincast/api'
-import { EXIT, exitCodeOf, kindOf } from './exit.js'
+import { EXIT, exitCodeOf, isUnnamed, kindOf } from './exit.js'
 import { apiBase, createApp, DEFAULT_API, DEFAULT_FOLDER, firstRunResult, hideKeys, nextSteps, SENDING, shellWord, Stop, successText, TEST_PERSON } from './init/index.js'
 import * as signin from './signin.js'
 import { EVENT_TYPES, ID_RE, USER_AGENT as WEBHOOK_AGENT, isLocalAddress, newEventId, sampleEvent, secretBytes, signedHeaders } from './webhooks.js'
@@ -40,7 +40,7 @@ The key comes from PINCAST_KEY, in the environment or in .env in this folder
 The webhook secret comes from PINCAST_WEBHOOK_SECRET the same way.
 login keeps its session in ~/.config/pincast/session.json (mode 600), never printed.
 --api <address> or PINCAST_API points the command at another copy of the API.
-PINCAST_API in .env is used only with a key from the same file.
+PINCAST_API in .env is used only with a key from the same file, and never by init or login.
 `
 
 const OPTIONS = {
@@ -186,6 +186,9 @@ function person(opts, conf, info) {
 const AT_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/
 function collectTime(at) {
   if (!AT_RE.test(at) || Number.isNaN(Date.parse(at))) throw usage('--at takes an ISO time with its zone, such as 2026-11-14T15:04:05Z.')
+  // Date reads February 30 as March 2, and the collect would be kept on a day nobody named.
+  const day = at.slice(0, 10)
+  if (new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) throw usage(`--at names a date that doesn't exist: ${day}.`)
   return new Date(at).toISOString()
 }
 
@@ -195,8 +198,10 @@ const COMMANDS = {
   async init(ctx) {
     if (ctx.args.length > 1) throw usage('init takes one folder.')
     const folder = ctx.args[0] ?? DEFAULT_FOLDER
+    // The address goes into the new app's .env, beside its key, and the claim link comes from it. So it is
+    // the shell's or --api's, never the one in this folder's file.
     const { base, custom } = apiBase(
-      { '--api': ctx.opts.api, PINCAST_API: ctx.conf.PINCAST_API, PINCAST_CREATE_API: ctx.conf.PINCAST_CREATE_API },
+      { '--api': ctx.opts.api, PINCAST_API: ctx.shell.PINCAST_API, PINCAST_CREATE_API: ctx.shell.PINCAST_CREATE_API },
       ['--api', 'PINCAST_API', 'PINCAST_CREATE_API'],
     )
     const made = await createApp({
@@ -356,7 +361,7 @@ const COMMANDS = {
     }
     const code = data?.data?.code ?? `http_${res.status}`
     const fix = data?.data?.fix ? ` ${data.data.fix}` : ''
-    throw new Stop(`Pincast answered ${res.status} ${code}.${fix}`, exitCodeOf(code, res.status), code, { status: res.status })
+    throw new Stop(isUnnamed(code, res.status) ? unnamed(res.status) : `Pincast answered ${res.status} ${code}.${fix}`, exitCodeOf(code, res.status), code, { status: res.status })
   },
 
   async 'webhooks sign'(ctx) {
@@ -442,12 +447,15 @@ function commandName(positionals) {
   return { name: a, args: positionals.slice(1) }
 }
 
+const unnamed = status => `The answer was ${status} with no Pincast code, so it isn't Pincast's own. Check the address in --api or PINCAST_API.`
+
 /** What came of a call that failed, in plain words. */
 function apiFailure(e, redirect) {
   if (e.status == null && e.code === 'key_invalid') return `The key in PINCAST_KEY has a line break, a space or another character no key has, so nothing was sent. ${e.fix}`
   if (e.status == null) return "Pincast didn't answer. Check your connection and the address."
   if (redirect) return `Pincast's address answered ${e.status}, which points to another address. The command never follows one, because your key would go with it. Check the address in --api or PINCAST_API.`
   if (e.status < 300) return `Pincast answered ${e.status}, but the answer couldn't be read.`
+  if (isUnnamed(e.code, e.status)) return unnamed(e.status)
   return `Pincast answered ${e.status}${e.code ? ` ${e.code}` : ''}${e.field ? ` (${e.field})` : ''}.${e.fix ? ` ${e.fix}` : ''}`
 }
 
@@ -460,10 +468,11 @@ function describeError(e) {
     if (e.note) message += ` ${e.note}`
     // A collect that may have been recorded: running it as typed would count a second one.
     if (e.repeat) message += `\nTo send the same collect again, run this. Pincast counts it once, even if it already arrived:\n\n  ${e.repeat}`
-    else if (code === 'unreachable' || (e.status != null && e.status < 400)) message += ' Then run it again.'
+    else if (code === 'unreachable' || isUnnamed(code, e.status) || (e.status != null && e.status < 400)) message += ' Then run it again.'
     return {
       code: redirect && !e.code ? 'redirected' : code ?? `http_${e.status}`, kind, exitCode: exitCodeOf(code, e.status), message,
-      status: e.status, field: e.field, fix: redirect ? null : e.fix, retryAfter: e.retryAfter, operation: e.operation, ...(e.repeat ? { repeat: e.repeat } : {}),
+      // The client's own fix for these names its baseUrl option, which this command doesn't have.
+      status: e.status, field: e.field, fix: redirect || isUnnamed(code, e.status) ? null : e.fix, retryAfter: e.retryAfter, operation: e.operation, ...(e.repeat ? { repeat: e.repeat } : {}),
     }
   }
   if (e instanceof Stop) {

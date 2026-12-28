@@ -138,6 +138,17 @@ describe('collect', () => {
     assert.match(now.json.at, /^\d{4}-\d\d-\d\dT[\d:.]+Z$/)
   })
 
+  it('--at refuses a date that doesn\'t exist, and takes a leap day', async () => {
+    for (const day of ['2026-02-30', '2026-02-29', '2026-04-31', '2026-02-32', '2026-13-01']) {
+      const r = await pincast(['collect', SET, 'lantern:ferry-steps', '--at', `${day}T10:00:00Z`, '--json'], { env, cwd: dir })
+      assert.equal(r.code, EXIT.usage, day)
+    }
+    assert.match((await pincast(['collect', SET, 'x', '--at', '2026-02-30T23:00:00-05:00'], { env, cwd: dir })).stderr, /--at names a date that doesn't exist: 2026-02-30\./)
+    assert.equal(mock.requests.length, 0)
+    const leap = await pincast(['collect', SET, 'lantern:ferry-steps', '--at', '2024-02-29T23:30:00-05:00', '--json'], { env, cwd: dir })
+    assert.equal(leap.json.at, '2024-03-01T04:30:00.000Z')
+  })
+
   // Runs a command line as a shell would read it: the words after `pincast`.
   const words = line => execFileSync('sh', ['-c', `printf '%s\\0' ${line.replace(/^pincast /, '')}`]).toString().split('\0').slice(0, -1)
 
@@ -366,6 +377,20 @@ describe('keys and addresses', () => {
     assert.equal(gone.code, EXIT.later)
     assert.equal(gone.json.error.code, 'unreachable')
     assert.equal(broken.code, EXIT.later)
+  })
+
+  it('a refusal with no code isn\'t Pincast\'s: exits 7 and says to check the address, and a 413 is refused', async () => {
+    for (const [status, body] of [[404, 'The page could not be found'], [402, '{"error":{"code":"402"}}'], [401, '<html>'], [403, 'blocked'], [400, '']]) {
+      const fetchImpl = async () => new Response(body, { status })
+      const r = await pincast(['sets', 'get', SET, '--json'], { env, cwd: dir, fetchImpl })
+      assert.equal(r.code, EXIT.later, `${status}`)
+      assert.deepEqual([r.json.error.code, r.json.error.kind, r.json.error.fix], [`http_${status}`, 'later', null])
+      assert.equal(r.json.error.message, `The answer was ${status} with no Pincast code, so it isn't Pincast's own. Check the address in --api or PINCAST_API. Then run it again.`)
+      const lost = await pincast(['collect', SET, 'lantern:ferry-steps', '--at', '2026-11-14T15:04:05Z', '--json'], { env, cwd: dir, fetchImpl })
+      assert.match(lost.json.error.repeat, /^pincast collect old-town-lanterns lantern:ferry-steps .*--at 2026-11-14T15:04:05\.000Z/)
+    }
+    const big = await pincast(['sets', 'put', 'set.json', '--set', SET, '--json'], { env, cwd: dir, fetchImpl: async () => new Response('', { status: 413 }) })
+    assert.deepEqual([big.code, big.json.error.kind], [EXIT.refused, 'refused'])
   })
 
   it('hides a key even when an answer repeats it', async () => {

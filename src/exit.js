@@ -9,7 +9,7 @@ export const EXIT = Object.freeze({
   refused: 4, // Pincast refused the call as sent
   not_found: 5, // the set or card isn't registered, or no such service
   wait: 6, // too many calls: try again after retryAfter seconds
-  later: 7, // no answer, a server error or a redirect: try again later
+  later: 7, // no answer, a server error, a redirect or a refusal with no code of Pincast's: try again later
   local: 8, // a file or folder on this machine
   live: 9, // a live key, and --live wasn't passed
   receiver: 10, // the webhook receiver answered with something other than 2xx
@@ -38,11 +38,15 @@ const BY_CODE = {
   stopped: 'stopped',
 }
 
-/** The kind for an error code and, when Pincast answered, its status. */
+/** Whether a 4xx came with no code. Pincast gives one with every refusal, so something else answered. */
+export const isUnnamed = (code, status) => status >= 400 && status < 500 && ![408, 413, 429].includes(status) && (!code || code === `http_${status}`)
+
+/** The kind for an error code and, when an answer came, its status. */
 export function kindOf(code, status = null) {
   if (code && KEY_CODES.has(code)) return 'key'
   if (code && BY_CODE[code]) return BY_CODE[code]
   if (status == null) return 'failed'
+  if (isUnnamed(code, status)) return 'later'
   if (status === 401) return 'key'
   if (status === 404) return 'not_found'
   if (status === 429) return 'wait'
