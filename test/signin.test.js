@@ -3,9 +3,10 @@
 // access token for the developer API from the command's client and answers that person's apps.
 import { after, before, beforeEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { fork } from 'node:child_process'
 import { createServer } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { main } from '../src/cli.js'
 import { EXIT } from '../src/exit.js'
@@ -232,9 +233,14 @@ describe('pincast apps: where the sign-in goes', () => {
 })
 
 describe('pincast apps: a sign-in that can\'t be renewed right now', () => {
-  const expired = () => {
-    mkdirSync(join(dir, 'cfg'), { recursive: true })
-    writeFileSync(env.PINCAST_SESSION_FILE, JSON.stringify({ issuer: base, clientId: CLIENT, tokenEndpoint: `${base}/token`, person: ANA, accessToken: 'eyJold.b.c', accessUntil: 0, refreshToken: 'refresh-1' }))
+  const expired = (path = env.PINCAST_SESSION_FILE, change = {}) => {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, JSON.stringify({ issuer: base, clientId: CLIENT, tokenEndpoint: `${base}/token`, revocationEndpoint: `${base}/token/revocation`, person: ANA, accessToken: 'eyJold.b.c', accessUntil: 0, refreshToken: 'refresh-1', ...change }))
+  }
+  // A lock as a run that was killed left it, made `age` ms ago. A negative age is ahead of the clock.
+  const leaveLock = (age, path = env.PINCAST_SESSION_FILE) => {
+    writeFileSync(`${path}.lock`, '')
+    utimesSync(`${path}.lock`, new Date(Date.now() - age), new Date(Date.now() - age))
   }
   const saved = () => JSON.parse(readFileSync(env.PINCAST_SESSION_FILE, 'utf8'))
   const noApi = { PINCAST_API: '' }
@@ -290,11 +296,102 @@ describe('pincast apps: a sign-in that can\'t be renewed right now', () => {
 
   it('a lock left by a run that was killed does not block the next', async () => {
     expired()
-    const lock = `${env.PINCAST_SESSION_FILE}.lock`
-    writeFileSync(lock, '')
-    utimesSync(lock, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000))
+    leaveLock(60_000)
     assert.equal((await run(['apps', '--json'], noApi, rotating().fetchImpl)).code, EXIT.ok)
-    assert.equal(existsSync(lock), false)
+    assert.deepEqual(readdirSync(join(dir, 'cfg')), ['session.json'])
+  })
+
+  it('a lock from an hour ahead of the clock doesn\'t block it either', { timeout: 10_000 }, async () => {
+    expired()
+    leaveLock(-3_600_000)
+    assert.equal((await run(['apps', '--json'], noApi, rotating().fetchImpl)).code, EXIT.ok)
+  })
+
+  it('a wait of more than a moment is said once, and not under --json', async () => {
+    const waits = [['apps'], ['apps', '--json']].map(async (args, i) => {
+      const path = join(dir, `waits${i}`, 'session.json')
+      expired(path)
+      leaveLock(17_500, path)
+      return run(args, { ...noApi, PINCAST_SESSION_FILE: path }, rotating().fetchImpl)
+    })
+    const [text, inJson] = await Promise.all(waits)
+    assert.equal(text.code, EXIT.ok)
+    assert.match(text.stdout, /^Another run is renewing your sign-in, or was stopped while it did\. Waiting for it, for less than a minute\.\nperson-ana owns 0 apps\.\n$/)
+    assert.equal(inJson.json.ok, true)
+    assert.equal(text.stderr + inJson.stderr, '')
+    expired()
+    const quick = await Promise.all([1, 2].map(() => run(['apps'], noApi, rotating().fetchImpl)))
+    assert.ok(quick.every(r => !/Another run/.test(r.stdout)))
+  })
+
+  it('several processes that find the same old lock at once renew the sign-in once', { timeout: 60_000 }, async () => {
+    const sent = []
+    const server = createServer(async (req, res) => {
+      const token = (await form(req)).refresh_token
+      const first = !sent.includes(token)
+      sent.push(token)
+      await new Promise(done => setTimeout(done, 5))
+      return first ? json(res, 200, { access_token: 'eyJnew.b.c', refresh_token: `${token}-new`, expires_in: 3600 }) : json(res, 400, { error: 'invalid_grant' })
+    })
+    await new Promise(done => server.listen(0, '127.0.0.1', done))
+    const workers = Array.from({ length: 4 }, () => fork(new URL('./lock-worker.js', import.meta.url)))
+    const said = []
+    try {
+      for (let round = 0; round < 40; round++) {
+        const path = join(dir, `round${round}`, 'session.json')
+        expired(path, { tokenEndpoint: `http://127.0.0.1:${server.address().port}/token`, refreshToken: `round-${round}` })
+        leaveLock(60_000, path)
+        const at = Date.now() + 10
+        said.push(...await Promise.all(workers.map(w => new Promise((done) => { w.once('message', done); w.send({ path, at }) }))))
+        assert.deepEqual(readdirSync(dirname(path)), ['session.json'], 'no lock is left behind')
+      }
+    } finally {
+      for (const w of workers) w.kill()
+      server.closeAllConnections()
+      server.close()
+    }
+    assert.equal(sent.length, 40, `a token was sent twice in ${sent.length - new Set(sent).size} rounds`)
+    assert.deepEqual([...new Set(said)], ['ok'])
+  })
+
+  it('a run that took too long leaves the lock another run has since made', async () => {
+    expired()
+    const lock = `${env.PINCAST_SESSION_FILE}.lock`
+    const { fetchImpl } = rotating()
+    await run(['apps', '--json'], noApi, async (url, init) => { if (String(url).endsWith('/token')) writeFileSync(lock, 'theirs'); return fetchImpl(url, init) })
+    assert.equal(readFileSync(lock, 'utf8'), 'theirs')
+  })
+
+  // A renewal whose answer comes back only after `meanwhile` is done.
+  const during = meanwhile => async (url, init) => {
+    if (String(url).endsWith('/revocation')) return fetch(url, init)
+    if (!String(url).endsWith('/token')) return Response.json({ apps: [] })
+    const token = new URLSearchParams(init.body).get('refresh_token')
+    if (token === 'refresh-1') await meanwhile()
+    return Response.json({ access_token: 'eyJlate.b.c', refresh_token: token === 'refresh-1' ? 'refresh-late' : `${token}-new`, expires_in: 3600 })
+  }
+
+  it('a logout during a renewal stands: the file stays gone, and what the renewal brought back is ended too', async () => {
+    expired()
+    const r = await run(['apps', '--json'], noApi, during(async () => assert.equal((await run(['logout', '--json'])).code, EXIT.ok)))
+    assert.deepEqual(readdirSync(join(dir, 'cfg')), [])
+    assert.equal(r.code, EXIT.signin)
+    assert.equal(r.json.error.code, 'signin_required')
+    assert.deepEqual(st.revoked, ['refresh-1', 'refresh-late'])
+  })
+
+  it('a new sign-in during a renewal stands: another person\'s stops the run, the same person\'s is used', async () => {
+    for (const [person, exit, code] of [['person-ben', EXIT.later, 'session_changed'], [ANA, EXIT.ok, undefined]]) {
+      expired()
+      const r = await run(['apps', '--json'], noApi, during(async () => expired(undefined, { person, refreshToken: 'refresh-theirs', accessToken: 'eyJtheirs.b.c', accessUntil: Date.now() + 1e6 })))
+      assert.equal(r.code, exit)
+      assert.equal(r.json.error?.code, code)
+      assert.deepEqual([saved().person, saved().refreshToken], [person, 'refresh-theirs'])
+    }
+    // The same person's new sign-in, itself at its end: that one is renewed, and the old answer is dropped.
+    expired()
+    assert.equal((await run(['apps', '--json'], noApi, during(async () => expired(undefined, { refreshToken: 'refresh-theirs' })))).code, EXIT.ok)
+    assert.equal(saved().refreshToken, 'refresh-theirs-new')
   })
 })
 

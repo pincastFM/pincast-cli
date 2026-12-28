@@ -23,7 +23,8 @@ It depends on `@pincast/api` 0.3.0, pinned to that exact version. Its own change
 ### Fixed
 
 - `pincast apps` keeps you signed in when id.pincast.fm is busy or a proxy gets in the way. Only an answer that says the sign-in has ended removes it.
-- Two runs of `pincast apps` at once no longer end the sign-in for both.
+- Two runs of `pincast apps` at once no longer end the sign-in for both. A run that waits for another says so.
+- A `pincast logout` or `pincast login` while another run renews the sign-in stands. The renewal used to write the old sign-in back.
 - A key with a line break or a space inside it is refused before anything is sent, with exit code 3.
 - A redirect is refused with the code `redirected`, and the key stays here.
 - The `person.deleted` sample names the test person `test_demo` in test mode, as Pincast does.

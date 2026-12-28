@@ -100,7 +100,7 @@ The samples have the shape Pincast sends. Review events always carry `mode: "liv
 
 The sign-in goes only to the address it was made for: `https://api.pincast.fm/v1`, or the one in `--api` or your shell's `PINCAST_API` when you ran `pincast login`. `pincast apps` refuses any other and says what to run. `PINCAST_ISSUER` and `PINCAST_CLIENT_ID`, for a test sign-in server, work from the shell only.
 
-The command never prints a token. It asks id.pincast.fm for the `apps:read` permission on Pincast's developer API and nothing more, and it refreshes the sign-in on its own until it ends. Keys stay as they are: sets and collects still use `PINCAST_KEY`.
+The command never prints a token. It asks id.pincast.fm for the `apps:read` permission on Pincast's developer API and nothing more, and it refreshes the sign-in on its own until it ends. One run refreshes it at a time. When another run is at it, or was stopped in the middle of it, `pincast apps` says so and waits, for less than a minute. Under `--json` it waits without a word. Keys stay as they are: sets and collects still use `PINCAST_KEY`.
 
 ## JSON
 

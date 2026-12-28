@@ -3,6 +3,7 @@
 // a browser, and the command gets a refresh token and an access token for Pincast's developer API
 // (https://api.pincast.fm/v1/developer, permission apps:read). The session is kept in one file, mode 600,
 // and no token is ever printed.
+import { randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -128,28 +129,55 @@ export async function login({ fetchImpl, conf, tell, sleep }) {
 
 // One refresh at a time. A refresh token works once, so two runs sending the same one would end the
 // sign-in for both. The second waits for the first and then reads what it saved. A lock older than a
-// refresh can take was left by a run that was killed. Where no lock can be written, go on without.
+// refresh can take was left by a run that was killed, and so was one from well ahead of the clock, which
+// was set back since. Where no lock can be written, go on without.
 const LOCK_STALE_MS = 20_000
-async function withLock(path, work) {
+const LOCK_QUIET_MS = 1_000
+const isStale = (file) => {
+  try { return Math.abs(Date.now() - statSync(file).mtimeMs) > LOCK_STALE_MS } catch { return false }
+}
+
+// Only one run at a time may take a stale lock away, and it looks again once it is the one. Without that,
+// a run that saw the old lock a moment ago would take away the lock another run has just made in its place.
+function clearStale(lock) {
+  const gate = `${lock}.clear`
+  try {
+    writeFileSync(gate, '', { flag: 'wx', mode: 0o600 })
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e
+    if (isStale(gate)) rmSync(gate, { force: true })
+    return
+  }
+  try {
+    if (isStale(lock)) rmSync(lock, { force: true })
+  } finally {
+    rmSync(gate, { force: true })
+  }
+}
+
+async function withLock(path, onWait, work) {
   const lock = `${path}.lock`
+  const mine = randomUUID()
+  const started = performance.now()
   let held = false
+  let told = false
   for (;;) {
     try {
-      writeFileSync(lock, '', { flag: 'wx', mode: 0o600 })
+      writeFileSync(lock, mine, { flag: 'wx', mode: 0o600 })
       held = true
       break
     } catch (e) {
       if (e.code !== 'EEXIST') break
     }
-    let age = 0
-    try { age = Date.now() - statSync(lock).mtimeMs } catch { continue }
-    if (age > LOCK_STALE_MS) rmSync(lock, { force: true })
-    else await new Promise(done => setTimeout(done, 50))
+    if (isStale(lock)) clearStale(lock)
+    if (!told && performance.now() - started > LOCK_QUIET_MS) { told = true; onWait() }
+    await new Promise(done => setTimeout(done, 50))
   }
   try {
     return await work()
   } finally {
-    if (held) rmSync(lock, { force: true })
+    // A run that took longer than that may have lost its lock to another, whose lock this then is.
+    if (held) try { if (readFileSync(lock, 'utf8') === mine) rmSync(lock, { force: true }) } catch { /* gone already */ }
   }
 }
 
@@ -168,16 +196,31 @@ function takeSaved(path, session) {
 const fresh = session => Boolean(session.accessToken) && Date.now() < session.accessUntil
 const ENDED = () => stop('The sign-in ended. Run pincast login again.', 'session_expired')
 
-// An access token for the developer API from the session, refreshed when it is about to end
-export async function accessToken({ fetchImpl, path, session, force = false }) {
+const SIGNED_OUT = () => stop('You signed out on this machine while this ran. Run pincast login first.', 'signin_required')
+
+// An access token for the developer API from the session, refreshed when it is about to end. onWait() is
+// called once when another run holds the lock for more than a moment.
+export async function accessToken({ fetchImpl, path, session, force = false, onWait = () => {} }) {
   if (!force && fresh(session)) return session.accessToken
-  return withLock(path, async () => {
+  return withLock(path, onWait, async () => {
+    if (!readSession(path)) throw SIGNED_OUT()
     if (takeSaved(path, session) && fresh(session)) return session.accessToken
     for (;;) {
       const r = await post(fetchImpl, session.tokenEndpoint, { grant_type: 'refresh_token', refresh_token: session.refreshToken, client_id: session.clientId, resource: DEVELOPER_RESOURCE })
       if (r.status === 200 && typeof r.data.access_token === 'string') {
         Object.assign(session, { accessToken: r.data.access_token, accessUntil: Date.now() + Math.max(0, (Number(r.data.expires_in) || 60) - 30) * 1000 })
-        if (typeof r.data.refresh_token === 'string') session.refreshToken = r.data.refresh_token
+        const renewed = typeof r.data.refresh_token === 'string' ? r.data.refresh_token : session.refreshToken
+        // A logout or a new sign-in may have come while that call was out, and it stands: what this one
+        // brought back is never written over it.
+        if (!readSession(path)) {
+          await revoke(fetchImpl, { ...session, refreshToken: renewed })
+          throw SIGNED_OUT()
+        }
+        if (takeSaved(path, session)) {
+          if (fresh(session)) return session.accessToken
+          continue
+        }
+        session.refreshToken = renewed
         writeSession(path, session)
         return session.accessToken
       }

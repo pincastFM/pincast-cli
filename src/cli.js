@@ -337,7 +337,10 @@ const COMMANDS = {
     let res = null
     let data = null
     for (const force of [false, true]) {
-      const token = await signin.accessToken({ fetchImpl: ctx.fetchImpl, path, session, force })
+      const token = await signin.accessToken({
+        fetchImpl: ctx.fetchImpl, path, session, force,
+        onWait: () => ctx.progress('Another run is renewing your sign-in, or was stopped while it did. Waiting for it, for less than a minute.\n'),
+      })
       try {
         res = await ctx.fetchImpl(`${base}/developer/apps`, { headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'user-agent': USER_AGENT }, redirect: 'manual', signal: AbortSignal.timeout(30_000) })
         data = await res.json().catch(() => null)
