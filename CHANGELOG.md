@@ -31,7 +31,7 @@ It depends on `@pincast/api` 0.3.0, pinned to that exact version. Its own change
 - A key with a line break or a space inside it is refused before anything is sent, with exit code 3.
 - A redirect is refused with the code `redirected`, and the key stays here.
 - The `person.deleted` sample names the test person `test_demo` in test mode, as Pincast does.
-- The starter writes its goldens with `npm run goldens`, and a failing golden names that command. The starter app is copied from commit `e4b7fe1` of the example app.
+- The starter writes its goldens with `npm run goldens`, and a failing golden names that command. The starter app is copied from commit `db2fae8` of the example app.
 - The starter's README no longer says to clone the app, and its `AGENTS.md` counts the API's eleven calls.
 
 ## 0.3.1

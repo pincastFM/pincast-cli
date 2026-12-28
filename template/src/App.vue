@@ -23,6 +23,8 @@ async function collect() {
   busy.value = true
   failed.value = false
   try {
+    // Loading the cards makes this browser's guest, so a quick code waits for that, or loads again if it failed.
+    if (!tabletop.collection.value) await tabletop.load()
     const { recorded, title, first } = await checkIn(code.value)
     code.value = ''
     if (recorded) await tabletop.load()

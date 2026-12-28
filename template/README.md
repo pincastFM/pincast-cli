@@ -80,7 +80,7 @@ A live key writes real data, and no API call deletes it. [Test and live](https:/
 
 - **The key stays on the server.** Only `server/pincast.js` reads it. The page gets the finished collection.
 - **The page doesn't choose the person.** The server makes a random guest token for each browser and keeps it in an HTTP-only cookie. If the page could send an id, anyone could read anyone's cards through your key. An app with its own sign-in takes the person from its session.
-- **A check-in keeps its time.** The page makes the time once and sends the same one until the server answers. Pincast counts the same card, person and time once, so a lost answer never counts a card twice.
+- **A check-in keeps its time.** The page makes the time once and sends the same one until the server's whole answer is here. Pincast counts the same card, person and time once, so a lost or cut-off answer never counts a card twice.
 
 ## Check it
 
