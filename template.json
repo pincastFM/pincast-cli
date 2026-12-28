@@ -1,6 +1,6 @@
 {
   "source": "pincast-kit-example",
-  "commit": "db2fae8573c97bc2aedd71f61e94d79cb0746bca",
+  "commit": "e4e3d640c588366f1083451acf7919cdfd9e1e39",
   "files": {
     ".env.example": "b0689a58762652abd61798b9b5f7724d0c332ccd29dea71287357d23f286fe4f",
     ".gitignore": "f822371805a9e9560e2ec2ed6803ce373c0b4328e35f655b79eb61f3703283ed",
@@ -20,7 +20,7 @@
     "server/pincast.js": "3cccad9e05e902230dae6855e3c5cc91b60837628b1f78da23624d48610ecf18",
     "server/route.js": "29fc4835016981b03bb9af486e67bbf0f52f72d7023151616ad0295652753dd0",
     "shared/app.js": "ee6b5ae31b21421d50941f4dc57dfa0469f1445713f971160019c0e6dc08d87c",
-    "src/App.vue": "40062b3832691c15be3cd6d043c58048bc208c8f95d145bd7a5e37492a882ecc",
+    "src/App.vue": "5bb2ac9481567618f8958430ef842100644a7e92229f94e796c3acfb948ea965",
     "src/check-in.js": "61673d9d8363610ba6d82b2d822d23fd2693c9ce14eeb367964b6966208a7e3a",
     "src/lantern.css": "ffe22be4c5c0cf8f044045900653822e0018a97c35fa21bda09fe96f3760d9a5",
     "src/main.js": "d4758759ddb8fcf42c0308e826628840aec7f22f7f1b07fde559f837ef816ec7",
