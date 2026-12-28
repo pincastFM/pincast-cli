@@ -29,7 +29,8 @@ test('changelog: subjects to groups', () => {
 test('changelog: versions by the rule, the entry check, and a moved pin', () => {
   assert.equal(bump('0.1.0', 'patch'), '0.1.1')
   assert.equal(bump('0.1.3', 'minor'), '0.2.0')
-  assert.equal(bump('0.4.2', 'major'), '1.0.0')
+  assert.equal(bump('0.4.2', 'major'), '0.5.0', 'below 1.0.0 a break raises the minor')
+  assert.equal(bump('1.4.2', 'major'), '2.0.0')
   assert.ok(hasEntry('# Changelog\n\n## 0.1.0\n\nFirst.\n', '0.1.0'))
   assert.ok(!hasEntry('# Changelog\n\n## 0.1.0\n\nFirst.\n', '0.1.1'))
   assert.ok(!hasEntry('## 0.1.01\n', '0.1.0'))
@@ -86,7 +87,7 @@ test('changelog: the next entry from commits since the tag, written and checked'
   assert.equal(run('--check').code, 0)
   assert.equal(run('--write').code, 1, 'the entry is there already')
   git(pkg, 'commit', '-q', '-am', 'feat!: drop an option')
-  assert.match(run().out, /\(major after /)
+  assert.match(run().out, /\(a break, so a minor, after /)
 })
 
 test('the workflows: tests on Node 20.12.0 and 22, a trusted publish with provenance, skipped when on npm', () => {

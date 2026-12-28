@@ -11,7 +11,7 @@
 // Commit subjects are read conventional-ish:
 //   feat: or add:          Added (minor)
 //   fix:                   Fixed (patch)
-//   type!: or a body line starting BREAKING CHANGE: or BREAKING:   Breaking (major)
+//   type!: or a body line starting BREAKING CHANGE: or BREAKING:   Breaking (major, or minor below 1.0.0)
 //   docs, test, ci, chore, build, style, refactor, and release commits   left out
 //   anything else          Changed (patch), the subject as written
 // A dependency pinned to a new exact version since the tag adds a Changed line, at least a patch. The
@@ -71,8 +71,8 @@ export function bump(version, level) {
   const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version)
   if (!m) throw new Error(`${version} is not a plain x.y.z version: pass --version`)
   const [x, y, z] = m.slice(1).map(Number)
-  if (level === 'major') return `${x + 1}.0.0`
-  if (level === 'minor') return `${x}.${y + 1}.0`
+  if (level === 'major' && x > 0) return `${x + 1}.0.0`
+  if (level === 'major' || level === 'minor') return `${x}.${y + 1}.0`
   return `${x}.${y}.${z + 1}`
 }
 
@@ -150,7 +150,7 @@ function main(args) {
   const entry = `## ${version}\n\n${next.body || '- (no listed changes: say what this release is for)\n'}`.trimEnd() + '\n'
 
   if (!args.includes('--write')) {
-    console.log(`Suggested version: ${version} (${next.tag ? `${next.level} after ${next.base}` : 'the first release: package.json\'s version'}), ${since}.`)
+    console.log(`Suggested version: ${version} (${next.tag ? `${next.level === 'major' && next.base.startsWith('0.') ? 'a break, so a minor,' : next.level} after ${next.base}` : 'the first release: package.json\'s version'}), ${since}.`)
     for (const r of next.reasons) console.log(`  ${r}`)
     if (hasEntry(changelog, version)) console.log(`CHANGELOG.md already has an entry for ${version}.`)
     console.log('')
