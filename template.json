@@ -1,10 +1,10 @@
 {
   "source": "pincast-kit-example",
-  "commit": "e4e3d640c588366f1083451acf7919cdfd9e1e39",
+  "commit": "a5c511e162a674232ae534e1457125bd715f0120",
   "files": {
     ".env.example": "b0689a58762652abd61798b9b5f7724d0c332ccd29dea71287357d23f286fe4f",
     ".gitignore": "f822371805a9e9560e2ec2ed6803ce373c0b4328e35f655b79eb61f3703283ed",
-    "AGENTS.md": "5ec9b4f160c1be3fad00afc05d147556f024c5b139ac659efeaf6be584e173ae",
+    "AGENTS.md": "0a08189c3406aab74d9217e4418a5e64d48b04eab720b5e8582347dbb348a1f8",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     "LICENSE": "b39d3a6d9cceafc50728f9830c5cf2ef996f5cf37fa4c7bf938b4af8d9ef5562",
     "README.md": "bc1f7206fa65603fdb1b3f6273dbb92464b3fb07bc109eea3ca7a13c015eb63a",

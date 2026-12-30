@@ -520,7 +520,7 @@ describe('the package', () => {
   it('depends on @pincast/api alone, at an exact version', () => assert.deepEqual(Object.keys(pkg.dependencies), ['@pincast/api']))
 
   it('records the commit, and its files match their hashes', () => {
-    assert.match(manifest.commit, /^e4e3d64[0-9a-f]{33}$/)
+    assert.match(manifest.commit, /^a5c511e[0-9a-f]{33}$/)
     for (const [file, sha] of Object.entries(manifest.files)) {
       assert.equal(createHash('sha256').update(readFileSync(storedPath(file))).digest('hex'), sha, file)
     }
