@@ -2,6 +2,15 @@
 
 Each release of `@pincast/cli`, newest first. The README's Versions section explains what a patch, a minor and a major mean for this package. There are no dates here because npm keeps them.
 
+## 0.5.0
+
+It depends on `@pincast/api` 0.4.0, pinned to that exact version. That release adds the name of one error, `claims_busy`, and every command works as it did in 0.4.0.
+
+### Changed
+
+- The `AGENTS.md` in a new app names `claims_busy`, the 503 a claim answers when something else held the same rows for 5 seconds. It tells a coding agent to wait the seconds in `Retry-After`, then send the same claim once.
+- The starter app is copied from commit `a5c511e` of the example app. Only its `AGENTS.md` changed.
+
 ## 0.4.0
 
 It depends on `@pincast/api` 0.3.0, pinned to that exact version. Its own changelog lists what changed.
